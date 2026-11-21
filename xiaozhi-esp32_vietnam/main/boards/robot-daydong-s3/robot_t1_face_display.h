@@ -4,17 +4,19 @@
 #include "display/lcd_display.h"
 #include "display/oled_display.h"
 #include <esp_log.h>
+#include <esp_random.h>
 #include <string>
 
 #define FACE_TAG "RobotT1Face"
 
 /**
  * @brief Bộ hiển thị biểu cảm Robot Tank Xiaozhi T1 cho Màn hình màu TFT ST7735 (128x160 / 160x128)
- * Tái tạo chính xác biểu cảm mặt robot dễ thương từ hình mẫu:
+ * Tính năng sống động:
  * - Đôi mắt to tròn phát sáng màu Cyan (Xanh Neon) có đốm sáng trắng lấp lánh (catchlight).
  * - 2 má hồng với 3 vạch gạch nhỏ xinh xắn.
  * - Khuôn miệng mèo hình chữ 'ω' (:3).
- * - Hiệu ứng chớp mắt tự nhiên tuần hoàn (Natural Blinking).
+ * - CHỚP MẮT TỰ NHIÊN: Chớp đơn (Single Blink) và Chớp kép (Double Blink) tuần hoàn.
+ * - NGÓ QUA LẠI (Look Around / Glance): Mắt liếc sang trái / sang phải mượt mà, giữ góc nhìn rồi quay lại giữa.
  * - Tự động thay đổi biểu cảm linh hoạt theo trạng thái hội thoại của trợ lý ảo AI.
  */
 class RobotT1FaceDisplay : public SpiLcdDisplay {
@@ -30,7 +32,7 @@ private:
     lv_obj_t* mouth_left_ = nullptr;
     lv_obj_t* mouth_right_ = nullptr;
 
-    lv_timer_t* blink_timer_ = nullptr;
+    lv_timer_t* idle_timer_ = nullptr;
     std::string current_emotion_ = "neutral";
 
     int eye_w_ = 28;
@@ -42,28 +44,39 @@ private:
     int blush_h_ = 6;
     int blush_gap_ = 4;
     int face_offset_y_ = -8;
+    int glance_dist_ = 10;
 
     lv_color_t color_cyan_ = lv_color_hex(0x00E5FF);
     lv_color_t color_pink_ = lv_color_hex(0xFF6B8B);
     lv_color_t color_white_ = lv_color_hex(0xFFFFFF);
     lv_color_t color_black_ = lv_color_hex(0x000000);
 
-    static void BlinkTimerCallback(lv_timer_t* timer) {
-        auto* self = static_cast<RobotT1FaceDisplay*>(lv_timer_get_user_data(timer));
-        if (self && (self->current_emotion_ == "neutral" || self->current_emotion_ == "idle" || self->current_emotion_ == "staticstate")) {
-            self->TriggerBlink();
-        }
+    // Cập nhật tọa độ mắt khi ngó qua lại
+    void UpdateEyePositions(int dx, int dy) {
+        if (!eye_left_ || !eye_right_) return;
+        lv_obj_align(eye_left_, LV_ALIGN_CENTER, -eye_dist_ / 2 + dx, -4 + dy);
+        lv_obj_align(eye_right_, LV_ALIGN_CENTER, eye_dist_ / 2 + dx, -4 + dy);
+
+        // Hiệu ứng 3D: Đồng tử đốm sáng trắng dịch chuyển theo hướng nhìn
+        int hl_x = (dx > 0) ? 0 : (dx < 0 ? -2 : -1);
+        if (highlight_left_) lv_obj_align(highlight_left_, LV_ALIGN_TOP_RIGHT, hl_x, 1);
+        if (highlight_right_) lv_obj_align(highlight_right_, LV_ALIGN_TOP_RIGHT, hl_x, 1);
     }
 
-    void TriggerBlink() {
+    // Hiệu ứng chớp mắt (đơn hoặc kép)
+    void TriggerBlink(bool is_double = false) {
         if (!eye_left_ || !eye_right_) return;
 
         lv_anim_t a1;
         lv_anim_init(&a1);
         lv_anim_set_var(&a1, eye_left_);
         lv_anim_set_values(&a1, eye_h_, 2);
-        lv_anim_set_duration(&a1, 110);
-        lv_anim_set_reverse_duration(&a1, 110);
+        lv_anim_set_duration(&a1, 95);
+        lv_anim_set_reverse_duration(&a1, 95);
+        if (is_double) {
+            lv_anim_set_repeat_count(&a1, 2);
+            lv_anim_set_repeat_delay(&a1, 60);
+        }
         lv_anim_set_exec_cb(&a1, [](void* var, int32_t v) {
             lv_obj_set_height((lv_obj_t*)var, v);
         });
@@ -73,12 +86,78 @@ private:
         lv_anim_init(&a2);
         lv_anim_set_var(&a2, eye_right_);
         lv_anim_set_values(&a2, eye_h_, 2);
-        lv_anim_set_duration(&a2, 110);
-        lv_anim_set_reverse_duration(&a2, 110);
+        lv_anim_set_duration(&a2, 95);
+        lv_anim_set_reverse_duration(&a2, 95);
+        if (is_double) {
+            lv_anim_set_repeat_count(&a2, 2);
+            lv_anim_set_repeat_delay(&a2, 60);
+        }
         lv_anim_set_exec_cb(&a2, [](void* var, int32_t v) {
             lv_obj_set_height((lv_obj_t*)var, v);
         });
         lv_anim_start(&a2);
+    }
+
+    // Hiệu ứng ngó sang TRÁI
+    void GlanceLeft(int distance = 10, uint32_t hold_ms = 800) {
+        if (!eye_left_ || !eye_right_) return;
+
+        lv_anim_t a;
+        lv_anim_init(&a);
+        lv_anim_set_var(&a, this);
+        lv_anim_set_values(&a, 0, -distance);
+        lv_anim_set_duration(&a, 180);
+        lv_anim_set_reverse_delay(&a, hold_ms);
+        lv_anim_set_reverse_duration(&a, 180);
+        lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out);
+        lv_anim_set_exec_cb(&a, [](void* var, int32_t val) {
+            auto* self = static_cast<RobotT1FaceDisplay*>(var);
+            self->UpdateEyePositions(val, 0);
+        });
+        lv_anim_start(&a);
+    }
+
+    // Hiệu ứng ngó sang PHẢI
+    void GlanceRight(int distance = 10, uint32_t hold_ms = 800) {
+        if (!eye_left_ || !eye_right_) return;
+
+        lv_anim_t a;
+        lv_anim_init(&a);
+        lv_anim_set_var(&a, this);
+        lv_anim_set_values(&a, 0, distance);
+        lv_anim_set_duration(&a, 180);
+        lv_anim_set_reverse_delay(&a, hold_ms);
+        lv_anim_set_reverse_duration(&a, 180);
+        lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out);
+        lv_anim_set_exec_cb(&a, [](void* var, int32_t val) {
+            auto* self = static_cast<RobotT1FaceDisplay*>(var);
+            self->UpdateEyePositions(val, 0);
+        });
+        lv_anim_start(&a);
+    }
+
+    // Timer tự động thực hiện hành động ngẫu nhiên khi rảnh rỗi (Idle Behavior)
+    static void IdleTimerCallback(lv_timer_t* timer) {
+        auto* self = static_cast<RobotT1FaceDisplay*>(lv_timer_get_user_data(timer));
+        if (!self) return;
+
+        // Chỉ chớp mắt và ngó qua lại khi đang ở trạng thái mặc định/rảnh rỗi
+        if (self->current_emotion_ == "neutral" || self->current_emotion_ == "idle" || self->current_emotion_ == "staticstate") {
+            uint32_t r = esp_random() % 100;
+            if (r < 35) {
+                // 35% xác suất: Chớp mắt đơn tự nhiên
+                self->TriggerBlink(false);
+            } else if (r < 50) {
+                // 15% xác suất: Chớp mắt kép tinh nghịch
+                self->TriggerBlink(true);
+            } else if (r < 75) {
+                // 25% xác suất: Ngó sang TRÁI
+                self->GlanceLeft(self->glance_dist_, 750 + (esp_random() % 300));
+            } else {
+                // 25% xác suất: Ngó sang PHẢI
+                self->GlanceRight(self->glance_dist_, 750 + (esp_random() % 300));
+            }
+        }
     }
 
     void SetupTankFaceUI() {
@@ -98,6 +177,7 @@ private:
             blush_h_ = 6;
             blush_gap_ = 5;
             face_offset_y_ = -6;
+            glance_dist_ = 12;
         } else {
             // Chế độ dọc (128x160)
             eye_w_ = 28;
@@ -109,6 +189,7 @@ private:
             blush_h_ = 6;
             blush_gap_ = 4;
             face_offset_y_ = -10;
+            glance_dist_ = 9;
         }
 
         face_box_ = lv_obj_create(content_);
@@ -218,16 +299,16 @@ private:
         lv_obj_remove_style(mouth_right_, NULL, LV_PART_KNOB);
         lv_obj_align(mouth_right_, LV_ALIGN_RIGHT_MID, 0, 0);
 
-        // Nhãn phụ đề
+        // Nhãn phụ đề nằm ở dưới đáy màn hình
         if (chat_message_label_) {
             lv_obj_set_width(chat_message_label_, width_ * 0.95);
             lv_obj_align(chat_message_label_, LV_ALIGN_BOTTOM_MID, 0, -4);
             lv_obj_set_style_text_color(chat_message_label_, color_white_, 0);
         }
 
-        // Chớp mắt tự nhiên
-        blink_timer_ = lv_timer_create(BlinkTimerCallback, 3500, this);
-        ESP_LOGI(FACE_TAG, "Tank Robot Cute Face UI initialized on TFT");
+        // Bắt đầu timer chu kỳ ngẫu nhiên: chớp mắt & ngó qua lại cứ mỗi 2.8 giây
+        idle_timer_ = lv_timer_create(IdleTimerCallback, 2800, this);
+        ESP_LOGI(FACE_TAG, "Tank Robot Interactive Face with Blinking & Looking Around initialized on TFT");
     }
 
 public:
@@ -240,9 +321,9 @@ public:
     }
 
     virtual ~RobotT1FaceDisplay() {
-        if (blink_timer_) {
-            lv_timer_delete(blink_timer_);
-            blink_timer_ = nullptr;
+        if (idle_timer_) {
+            lv_timer_delete(idle_timer_);
+            idle_timer_ = nullptr;
         }
     }
 
@@ -251,6 +332,9 @@ public:
         if (!face_box_) return;
 
         current_emotion_ = emotion ? emotion : "neutral";
+
+        // Khi chuyển đổi cảm xúc, luôn trả vị trí nhìn về chính giữa
+        UpdateEyePositions(0, 0);
 
         if (current_emotion_ == "happy" || current_emotion_ == "laughing" || current_emotion_ == "funny" || current_emotion_ == "loving") {
             lv_obj_set_height(eye_left_, 8);
@@ -324,7 +408,7 @@ private:
     lv_obj_t* mouth_box_ = nullptr;
     lv_obj_t* mouth_left_ = nullptr;
     lv_obj_t* mouth_right_ = nullptr;
-    lv_timer_t* blink_timer_ = nullptr;
+    lv_timer_t* idle_timer_ = nullptr;
     std::string current_emotion_ = "neutral";
 
     int eye_w_ = 20;
@@ -335,23 +419,31 @@ private:
     int mouth_h_ = 6;
     int blush_h_ = 4;
     int blush_gap_ = 3;
+    int glance_dist_ = 7;
 
-    static void BlinkTimerCallback(lv_timer_t* timer) {
-        auto* self = static_cast<RobotT1OledFaceDisplay*>(lv_timer_get_user_data(timer));
-        if (self && (self->current_emotion_ == "neutral" || self->current_emotion_ == "idle")) {
-            self->TriggerBlink();
-        }
+    void UpdateEyePositions(int dx, int dy) {
+        if (!eye_left_ || !eye_right_) return;
+        lv_obj_align(eye_left_, LV_ALIGN_CENTER, -eye_dist_ / 2 + dx, -3 + dy);
+        lv_obj_align(eye_right_, LV_ALIGN_CENTER, eye_dist_ / 2 + dx, -3 + dy);
+
+        int hl_x = (dx > 0) ? 0 : (dx < 0 ? -2 : -1);
+        if (highlight_left_) lv_obj_align(highlight_left_, LV_ALIGN_TOP_RIGHT, hl_x, 1);
+        if (highlight_right_) lv_obj_align(highlight_right_, LV_ALIGN_TOP_RIGHT, hl_x, 1);
     }
 
-    void TriggerBlink() {
+    void TriggerBlink(bool is_double = false) {
         if (!eye_left_ || !eye_right_) return;
 
         lv_anim_t a1;
         lv_anim_init(&a1);
         lv_anim_set_var(&a1, eye_left_);
         lv_anim_set_values(&a1, eye_h_, 2);
-        lv_anim_set_duration(&a1, 100);
-        lv_anim_set_reverse_duration(&a1, 100);
+        lv_anim_set_duration(&a1, 90);
+        lv_anim_set_reverse_duration(&a1, 90);
+        if (is_double) {
+            lv_anim_set_repeat_count(&a1, 2);
+            lv_anim_set_repeat_delay(&a1, 60);
+        }
         lv_anim_set_exec_cb(&a1, [](void* var, int32_t v) {
             lv_obj_set_height((lv_obj_t*)var, v);
         });
@@ -361,12 +453,70 @@ private:
         lv_anim_init(&a2);
         lv_anim_set_var(&a2, eye_right_);
         lv_anim_set_values(&a2, eye_h_, 2);
-        lv_anim_set_duration(&a2, 100);
-        lv_anim_set_reverse_duration(&a2, 100);
+        lv_anim_set_duration(&a2, 90);
+        lv_anim_set_reverse_duration(&a2, 90);
+        if (is_double) {
+            lv_anim_set_repeat_count(&a2, 2);
+            lv_anim_set_repeat_delay(&a2, 60);
+        }
         lv_anim_set_exec_cb(&a2, [](void* var, int32_t v) {
             lv_obj_set_height((lv_obj_t*)var, v);
         });
         lv_anim_start(&a2);
+    }
+
+    void GlanceLeft(int distance = 7, uint32_t hold_ms = 800) {
+        if (!eye_left_ || !eye_right_) return;
+
+        lv_anim_t a;
+        lv_anim_init(&a);
+        lv_anim_set_var(&a, this);
+        lv_anim_set_values(&a, 0, -distance);
+        lv_anim_set_duration(&a, 180);
+        lv_anim_set_reverse_delay(&a, hold_ms);
+        lv_anim_set_reverse_duration(&a, 180);
+        lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out);
+        lv_anim_set_exec_cb(&a, [](void* var, int32_t val) {
+            auto* self = static_cast<RobotT1OledFaceDisplay*>(var);
+            self->UpdateEyePositions(val, 0);
+        });
+        lv_anim_start(&a);
+    }
+
+    void GlanceRight(int distance = 7, uint32_t hold_ms = 800) {
+        if (!eye_left_ || !eye_right_) return;
+
+        lv_anim_t a;
+        lv_anim_init(&a);
+        lv_anim_set_var(&a, this);
+        lv_anim_set_values(&a, 0, distance);
+        lv_anim_set_duration(&a, 180);
+        lv_anim_set_reverse_delay(&a, hold_ms);
+        lv_anim_set_reverse_duration(&a, 180);
+        lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out);
+        lv_anim_set_exec_cb(&a, [](void* var, int32_t val) {
+            auto* self = static_cast<RobotT1OledFaceDisplay*>(var);
+            self->UpdateEyePositions(val, 0);
+        });
+        lv_anim_start(&a);
+    }
+
+    static void IdleTimerCallback(lv_timer_t* timer) {
+        auto* self = static_cast<RobotT1OledFaceDisplay*>(lv_timer_get_user_data(timer));
+        if (!self) return;
+
+        if (self->current_emotion_ == "neutral" || self->current_emotion_ == "idle") {
+            uint32_t r = esp_random() % 100;
+            if (r < 35) {
+                self->TriggerBlink(false);
+            } else if (r < 50) {
+                self->TriggerBlink(true);
+            } else if (r < 75) {
+                self->GlanceLeft(self->glance_dist_, 750 + (esp_random() % 300));
+            } else {
+                self->GlanceRight(self->glance_dist_, 750 + (esp_random() % 300));
+            }
+        }
     }
 
     void SetupTankOledFaceUI() {
@@ -474,8 +624,8 @@ private:
         lv_obj_remove_style(mouth_right_, NULL, LV_PART_KNOB);
         lv_obj_align(mouth_right_, LV_ALIGN_RIGHT_MID, 0, 0);
 
-        blink_timer_ = lv_timer_create(BlinkTimerCallback, 3500, this);
-        ESP_LOGI(FACE_TAG, "Tank Robot Cute Face UI initialized on OLED");
+        idle_timer_ = lv_timer_create(IdleTimerCallback, 2800, this);
+        ESP_LOGI(FACE_TAG, "Tank Robot Interactive Face with Blinking & Looking Around initialized on OLED");
     }
 
 public:
@@ -487,9 +637,9 @@ public:
     }
 
     virtual ~RobotT1OledFaceDisplay() {
-        if (blink_timer_) {
-            lv_timer_delete(blink_timer_);
-            blink_timer_ = nullptr;
+        if (idle_timer_) {
+            lv_timer_delete(idle_timer_);
+            idle_timer_ = nullptr;
         }
     }
 
@@ -498,6 +648,7 @@ public:
         if (!face_box_) return;
 
         current_emotion_ = emotion ? emotion : "neutral";
+        UpdateEyePositions(0, 0);
 
         if (current_emotion_ == "happy" || current_emotion_ == "laughing") {
             lv_obj_set_height(eye_left_, 4);

@@ -67,7 +67,10 @@ Màn hình hiển thị chính của Robot T1 được thiết lập mặc đị
 * **Đôi mắt phát sáng Neon Cyan (`#00E5FF`):** Hình dáng to tròn bo góc dễ thương, có đốm sáng trắng lấp lánh (catchlight) ở góc trên bên phải mỗi con ngươi.
 * **Má hồng 3 vạch (`#FF6B8B`):** 3 vạch gạch nhỏ xinh xắn ửng hồng dưới mỗi mắt.
 * **Khuôn miệng mèo (`ω` / `:3`):** Nụ cười mèo cong hai bên màu trắng ngộ nghĩnh.
-* **Hiệu ứng chớp mắt tự nhiên (Natural Blinking):** Tự động chớp mắt sau mỗi 3.5 giây giúp robot có thần thái sinh động như một sinh vật sống.
+* **Hiệu ứng chớp mắt & ngó qua lại tự nhiên (Blinking & Looking Around):**
+  * **Chớp mắt tự nhiên:** Tự động chớp mắt đơn hoặc chớp mắt kép tinh nghịch (double blink) sau mỗi 2.8 giây.
+  * **Ngó qua ngó lại:** Đôi mắt tự động liếc mượt mà sang TRÁI hoặc sang PHẢI, dừng quan sát 0.8 giây rồi từ từ quay về chính giữa.
+  * **Hiệu ứng đồng tử 3D:** Đốm sáng trắng (Catchlight) di chuyển đồng bộ theo hướng nhìn tạo chiều sâu ánh mắt như robot thật.
 * **Biểu cảm đa dạng theo giọng nói AI:**
   * **Mặc định / Bình thường (`neutral`, `idle`):** Mắt to tròn Cyan, đốm sáng lấp lánh, má hồng, miệng mèo `ω`.
   * **Vui vẻ / Cười (`happy`, `laughing`):** Đôi mắt cười cong tít `^^`, má hồng rực rỡ, miệng cười tươi.
