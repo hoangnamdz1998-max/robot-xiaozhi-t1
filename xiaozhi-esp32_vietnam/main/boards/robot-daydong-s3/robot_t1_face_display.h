@@ -1,0 +1,529 @@
+#ifndef __ROBOT_T1_FACE_DISPLAY_H__
+#define __ROBOT_T1_FACE_DISPLAY_H__
+
+#include "display/lcd_display.h"
+#include "display/oled_display.h"
+#include <esp_log.h>
+#include <string>
+
+#define FACE_TAG "RobotT1Face"
+
+/**
+ * @brief Bộ hiển thị biểu cảm Robot Tank Xiaozhi T1 cho Màn hình màu TFT ST7735 (128x160 / 160x128)
+ * Tái tạo chính xác biểu cảm mặt robot dễ thương từ hình mẫu:
+ * - Đôi mắt to tròn phát sáng màu Cyan (Xanh Neon) có đốm sáng trắng lấp lánh (catchlight).
+ * - 2 má hồng với 3 vạch gạch nhỏ xinh xắn.
+ * - Khuôn miệng mèo hình chữ 'ω' (:3).
+ * - Hiệu ứng chớp mắt tự nhiên tuần hoàn (Natural Blinking).
+ * - Tự động thay đổi biểu cảm linh hoạt theo trạng thái hội thoại của trợ lý ảo AI.
+ */
+class RobotT1FaceDisplay : public SpiLcdDisplay {
+private:
+    lv_obj_t* face_box_ = nullptr;
+    lv_obj_t* eye_left_ = nullptr;
+    lv_obj_t* highlight_left_ = nullptr;
+    lv_obj_t* eye_right_ = nullptr;
+    lv_obj_t* highlight_right_ = nullptr;
+    lv_obj_t* blush_left_ = nullptr;
+    lv_obj_t* blush_right_ = nullptr;
+    lv_obj_t* mouth_box_ = nullptr;
+    lv_obj_t* mouth_left_ = nullptr;
+    lv_obj_t* mouth_right_ = nullptr;
+
+    lv_timer_t* blink_timer_ = nullptr;
+    std::string current_emotion_ = "neutral";
+
+    int eye_w_ = 28;
+    int eye_h_ = 34;
+    int eye_dist_ = 46;
+    int hl_size_ = 7;
+    int mouth_w_ = 9;
+    int mouth_h_ = 8;
+    int blush_h_ = 6;
+    int blush_gap_ = 4;
+    int face_offset_y_ = -8;
+
+    lv_color_t color_cyan_ = lv_color_hex(0x00E5FF);
+    lv_color_t color_pink_ = lv_color_hex(0xFF6B8B);
+    lv_color_t color_white_ = lv_color_hex(0xFFFFFF);
+    lv_color_t color_black_ = lv_color_hex(0x000000);
+
+    static void BlinkTimerCallback(lv_timer_t* timer) {
+        auto* self = static_cast<RobotT1FaceDisplay*>(lv_timer_get_user_data(timer));
+        if (self && (self->current_emotion_ == "neutral" || self->current_emotion_ == "idle" || self->current_emotion_ == "staticstate")) {
+            self->TriggerBlink();
+        }
+    }
+
+    void TriggerBlink() {
+        if (!eye_left_ || !eye_right_) return;
+
+        lv_anim_t a1;
+        lv_anim_init(&a1);
+        lv_anim_set_var(&a1, eye_left_);
+        lv_anim_set_values(&a1, eye_h_, 2);
+        lv_anim_set_duration(&a1, 110);
+        lv_anim_set_reverse_duration(&a1, 110);
+        lv_anim_set_exec_cb(&a1, [](void* var, int32_t v) {
+            lv_obj_set_height((lv_obj_t*)var, v);
+        });
+        lv_anim_start(&a1);
+
+        lv_anim_t a2;
+        lv_anim_init(&a2);
+        lv_anim_set_var(&a2, eye_right_);
+        lv_anim_set_values(&a2, eye_h_, 2);
+        lv_anim_set_duration(&a2, 110);
+        lv_anim_set_reverse_duration(&a2, 110);
+        lv_anim_set_exec_cb(&a2, [](void* var, int32_t v) {
+            lv_obj_set_height((lv_obj_t*)var, v);
+        });
+        lv_anim_start(&a2);
+    }
+
+    void SetupTankFaceUI() {
+        DisplayLockGuard lock(this);
+
+        if (emoji_label_) lv_obj_add_flag(emoji_label_, LV_OBJ_FLAG_HIDDEN);
+        if (emoji_image_) lv_obj_add_flag(emoji_image_, LV_OBJ_FLAG_HIDDEN);
+
+        if (width_ > height_) {
+            // Chế độ ngang (160x128)
+            eye_w_ = 32;
+            eye_h_ = 36;
+            eye_dist_ = 54;
+            hl_size_ = 8;
+            mouth_w_ = 10;
+            mouth_h_ = 8;
+            blush_h_ = 6;
+            blush_gap_ = 5;
+            face_offset_y_ = -6;
+        } else {
+            // Chế độ dọc (128x160)
+            eye_w_ = 28;
+            eye_h_ = 34;
+            eye_dist_ = 46;
+            hl_size_ = 7;
+            mouth_w_ = 9;
+            mouth_h_ = 8;
+            blush_h_ = 6;
+            blush_gap_ = 4;
+            face_offset_y_ = -10;
+        }
+
+        face_box_ = lv_obj_create(content_);
+        lv_obj_set_size(face_box_, width_, eye_h_ + blush_h_ + mouth_h_ + 24);
+        lv_obj_set_style_bg_opa(face_box_, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_width(face_box_, 0, 0);
+        lv_obj_set_style_pad_all(face_box_, 0, 0);
+        lv_obj_align(face_box_, LV_ALIGN_CENTER, 0, face_offset_y_);
+
+        // MẮT TRÁI (Cyan)
+        eye_left_ = lv_obj_create(face_box_);
+        lv_obj_set_size(eye_left_, eye_w_, eye_h_);
+        lv_obj_set_style_bg_color(eye_left_, color_cyan_, 0);
+        lv_obj_set_style_bg_opa(eye_left_, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(eye_left_, eye_w_ / 2, 0);
+        lv_obj_set_style_border_width(eye_left_, 0, 0);
+        lv_obj_align(eye_left_, LV_ALIGN_CENTER, -eye_dist_ / 2, -4);
+
+        highlight_left_ = lv_obj_create(eye_left_);
+        lv_obj_set_size(highlight_left_, hl_size_, hl_size_);
+        lv_obj_set_style_bg_color(highlight_left_, color_white_, 0);
+        lv_obj_set_style_bg_opa(highlight_left_, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(highlight_left_, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_border_width(highlight_left_, 0, 0);
+        lv_obj_align(highlight_left_, LV_ALIGN_TOP_RIGHT, -1, 1);
+
+        // MẮT PHẢI (Cyan)
+        eye_right_ = lv_obj_create(face_box_);
+        lv_obj_set_size(eye_right_, eye_w_, eye_h_);
+        lv_obj_set_style_bg_color(eye_right_, color_cyan_, 0);
+        lv_obj_set_style_bg_opa(eye_right_, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(eye_right_, eye_w_ / 2, 0);
+        lv_obj_set_style_border_width(eye_right_, 0, 0);
+        lv_obj_align(eye_right_, LV_ALIGN_CENTER, eye_dist_ / 2, -4);
+
+        highlight_right_ = lv_obj_create(eye_right_);
+        lv_obj_set_size(highlight_right_, hl_size_, hl_size_);
+        lv_obj_set_style_bg_color(highlight_right_, color_white_, 0);
+        lv_obj_set_style_bg_opa(highlight_right_, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(highlight_right_, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_border_width(highlight_right_, 0, 0);
+        lv_obj_align(highlight_right_, LV_ALIGN_TOP_RIGHT, -1, 1);
+
+        // MÁ HỒNG TRÁI (3 vạch gạch)
+        blush_left_ = lv_obj_create(face_box_);
+        lv_obj_set_size(blush_left_, blush_gap_ * 2 + 3, blush_h_);
+        lv_obj_set_style_bg_opa(blush_left_, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_width(blush_left_, 0, 0);
+        lv_obj_set_style_pad_all(blush_left_, 0, 0);
+        lv_obj_align(blush_left_, LV_ALIGN_CENTER, -eye_dist_ / 2, eye_h_ / 2 + 5);
+
+        for (int i = 0; i < 3; i++) {
+            lv_obj_t* dash = lv_obj_create(blush_left_);
+            lv_obj_set_size(dash, 2, blush_h_);
+            lv_obj_set_style_bg_color(dash, color_pink_, 0);
+            lv_obj_set_style_bg_opa(dash, LV_OPA_COVER, 0);
+            lv_obj_set_style_radius(dash, 1, 0);
+            lv_obj_set_style_border_width(dash, 0, 0);
+            lv_obj_set_pos(dash, i * blush_gap_, 0);
+        }
+
+        // MÁ HỒNG PHẢI (3 vạch gạch)
+        blush_right_ = lv_obj_create(face_box_);
+        lv_obj_set_size(blush_right_, blush_gap_ * 2 + 3, blush_h_);
+        lv_obj_set_style_bg_opa(blush_right_, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_width(blush_right_, 0, 0);
+        lv_obj_set_style_pad_all(blush_right_, 0, 0);
+        lv_obj_align(blush_right_, LV_ALIGN_CENTER, eye_dist_ / 2, eye_h_ / 2 + 5);
+
+        for (int i = 0; i < 3; i++) {
+            lv_obj_t* dash = lv_obj_create(blush_right_);
+            lv_obj_set_size(dash, 2, blush_h_);
+            lv_obj_set_style_bg_color(dash, color_pink_, 0);
+            lv_obj_set_style_bg_opa(dash, LV_OPA_COVER, 0);
+            lv_obj_set_style_radius(dash, 1, 0);
+            lv_obj_set_style_border_width(dash, 0, 0);
+            lv_obj_set_pos(dash, i * blush_gap_, 0);
+        }
+
+        // MIỆNG MÈO 'ω' (:3)
+        mouth_box_ = lv_obj_create(face_box_);
+        lv_obj_set_size(mouth_box_, mouth_w_ * 2 + 2, mouth_h_);
+        lv_obj_set_style_bg_opa(mouth_box_, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_width(mouth_box_, 0, 0);
+        lv_obj_set_style_pad_all(mouth_box_, 0, 0);
+        lv_obj_align(mouth_box_, LV_ALIGN_CENTER, 0, eye_h_ / 2 + 5);
+
+        mouth_left_ = lv_arc_create(mouth_box_);
+        lv_obj_set_size(mouth_left_, mouth_w_, mouth_h_);
+        lv_arc_set_angles(mouth_left_, 0, 180);
+        lv_arc_set_bg_angles(mouth_left_, 0, 180);
+        lv_obj_set_style_arc_color(mouth_left_, color_white_, LV_PART_INDICATOR);
+        lv_obj_set_style_arc_color(mouth_left_, color_white_, LV_PART_MAIN);
+        lv_obj_set_style_arc_width(mouth_left_, 2, LV_PART_INDICATOR);
+        lv_obj_set_style_arc_width(mouth_left_, 2, LV_PART_MAIN);
+        lv_obj_remove_style(mouth_left_, NULL, LV_PART_KNOB);
+        lv_obj_align(mouth_left_, LV_ALIGN_LEFT_MID, 0, 0);
+
+        mouth_right_ = lv_arc_create(mouth_box_);
+        lv_obj_set_size(mouth_right_, mouth_w_, mouth_h_);
+        lv_arc_set_angles(mouth_right_, 0, 180);
+        lv_arc_set_bg_angles(mouth_right_, 0, 180);
+        lv_obj_set_style_arc_color(mouth_right_, color_white_, LV_PART_INDICATOR);
+        lv_obj_set_style_arc_color(mouth_right_, color_white_, LV_PART_MAIN);
+        lv_obj_set_style_arc_width(mouth_right_, 2, LV_PART_INDICATOR);
+        lv_obj_set_style_arc_width(mouth_right_, 2, LV_PART_MAIN);
+        lv_obj_remove_style(mouth_right_, NULL, LV_PART_KNOB);
+        lv_obj_align(mouth_right_, LV_ALIGN_RIGHT_MID, 0, 0);
+
+        // Nhãn phụ đề
+        if (chat_message_label_) {
+            lv_obj_set_width(chat_message_label_, width_ * 0.95);
+            lv_obj_align(chat_message_label_, LV_ALIGN_BOTTOM_MID, 0, -4);
+            lv_obj_set_style_text_color(chat_message_label_, color_white_, 0);
+        }
+
+        // Chớp mắt tự nhiên
+        blink_timer_ = lv_timer_create(BlinkTimerCallback, 3500, this);
+        ESP_LOGI(FACE_TAG, "Tank Robot Cute Face UI initialized on TFT");
+    }
+
+public:
+    RobotT1FaceDisplay(esp_lcd_panel_io_handle_t panel_io, esp_lcd_panel_handle_t panel,
+                       int width, int height, int offset_x, int offset_y,
+                       bool mirror_x, bool mirror_y, bool swap_xy)
+        : SpiLcdDisplay(panel_io, panel, width, height, offset_x, offset_y, mirror_x, mirror_y, swap_xy) {
+        SetupTankFaceUI();
+        SetEmotion("neutral");
+    }
+
+    virtual ~RobotT1FaceDisplay() {
+        if (blink_timer_) {
+            lv_timer_delete(blink_timer_);
+            blink_timer_ = nullptr;
+        }
+    }
+
+    virtual void SetEmotion(const char* emotion) override {
+        DisplayLockGuard lock(this);
+        if (!face_box_) return;
+
+        current_emotion_ = emotion ? emotion : "neutral";
+
+        if (current_emotion_ == "happy" || current_emotion_ == "laughing" || current_emotion_ == "funny" || current_emotion_ == "loving") {
+            lv_obj_set_height(eye_left_, 8);
+            lv_obj_set_height(eye_right_, 8);
+            lv_obj_add_flag(highlight_left_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(highlight_right_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(blush_left_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(blush_right_, LV_OBJ_FLAG_HIDDEN);
+            lv_arc_set_angles(mouth_left_, 0, 180);
+            lv_arc_set_angles(mouth_right_, 0, 180);
+        } else if (current_emotion_ == "sad" || current_emotion_ == "crying") {
+            lv_obj_set_height(eye_left_, eye_h_ * 0.7);
+            lv_obj_set_height(eye_right_, eye_h_ * 0.7);
+            lv_obj_remove_flag(highlight_left_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(highlight_right_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(blush_left_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(blush_right_, LV_OBJ_FLAG_HIDDEN);
+            lv_arc_set_angles(mouth_left_, 180, 360);
+            lv_arc_set_angles(mouth_right_, 180, 360);
+        } else if (current_emotion_ == "angry") {
+            lv_obj_set_style_bg_color(eye_left_, lv_color_hex(0xFF3D00), 0);
+            lv_obj_set_style_bg_color(eye_right_, lv_color_hex(0xFF3D00), 0);
+            lv_obj_set_height(eye_left_, eye_h_ * 0.8);
+            lv_obj_set_height(eye_right_, eye_h_ * 0.8);
+            lv_obj_add_flag(highlight_left_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(highlight_right_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(blush_left_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(blush_right_, LV_OBJ_FLAG_HIDDEN);
+        } else if (current_emotion_ == "sleepy" || current_emotion_ == "relaxed") {
+            lv_obj_set_height(eye_left_, 2);
+            lv_obj_set_height(eye_right_, 2);
+            lv_obj_add_flag(highlight_left_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(highlight_right_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(blush_left_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(blush_right_, LV_OBJ_FLAG_HIDDEN);
+        } else if (current_emotion_ == "surprised" || current_emotion_ == "shocked") {
+            lv_obj_set_height(eye_left_, eye_h_ + 4);
+            lv_obj_set_height(eye_right_, eye_h_ + 4);
+            lv_obj_remove_flag(highlight_left_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(highlight_right_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(blush_left_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(blush_right_, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            // MẶC ĐỊNH CHUẨN: Mắt to tròn Cyan, đốm sáng trắng, má hồng 3 vạch, miệng mèo 'ω'
+            lv_obj_set_style_bg_color(eye_left_, color_cyan_, 0);
+            lv_obj_set_style_bg_color(eye_right_, color_cyan_, 0);
+            lv_obj_set_height(eye_left_, eye_h_);
+            lv_obj_set_height(eye_right_, eye_h_);
+            lv_obj_remove_flag(highlight_left_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(highlight_right_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(blush_left_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(blush_right_, LV_OBJ_FLAG_HIDDEN);
+            lv_arc_set_angles(mouth_left_, 0, 180);
+            lv_arc_set_angles(mouth_right_, 0, 180);
+        }
+    }
+};
+
+/**
+ * @brief Bộ hiển thị biểu cảm Robot Tank Xiaozhi T1 cho Màn hình OLED (128x64 I2C)
+ */
+class RobotT1OledFaceDisplay : public OledDisplay {
+private:
+    lv_obj_t* face_box_ = nullptr;
+    lv_obj_t* eye_left_ = nullptr;
+    lv_obj_t* highlight_left_ = nullptr;
+    lv_obj_t* eye_right_ = nullptr;
+    lv_obj_t* highlight_right_ = nullptr;
+    lv_obj_t* blush_left_ = nullptr;
+    lv_obj_t* blush_right_ = nullptr;
+    lv_obj_t* mouth_box_ = nullptr;
+    lv_obj_t* mouth_left_ = nullptr;
+    lv_obj_t* mouth_right_ = nullptr;
+    lv_timer_t* blink_timer_ = nullptr;
+    std::string current_emotion_ = "neutral";
+
+    int eye_w_ = 20;
+    int eye_h_ = 24;
+    int eye_dist_ = 40;
+    int hl_size_ = 5;
+    int mouth_w_ = 7;
+    int mouth_h_ = 6;
+    int blush_h_ = 4;
+    int blush_gap_ = 3;
+
+    static void BlinkTimerCallback(lv_timer_t* timer) {
+        auto* self = static_cast<RobotT1OledFaceDisplay*>(lv_timer_get_user_data(timer));
+        if (self && (self->current_emotion_ == "neutral" || self->current_emotion_ == "idle")) {
+            self->TriggerBlink();
+        }
+    }
+
+    void TriggerBlink() {
+        if (!eye_left_ || !eye_right_) return;
+
+        lv_anim_t a1;
+        lv_anim_init(&a1);
+        lv_anim_set_var(&a1, eye_left_);
+        lv_anim_set_values(&a1, eye_h_, 2);
+        lv_anim_set_duration(&a1, 100);
+        lv_anim_set_reverse_duration(&a1, 100);
+        lv_anim_set_exec_cb(&a1, [](void* var, int32_t v) {
+            lv_obj_set_height((lv_obj_t*)var, v);
+        });
+        lv_anim_start(&a1);
+
+        lv_anim_t a2;
+        lv_anim_init(&a2);
+        lv_anim_set_var(&a2, eye_right_);
+        lv_anim_set_values(&a2, eye_h_, 2);
+        lv_anim_set_duration(&a2, 100);
+        lv_anim_set_reverse_duration(&a2, 100);
+        lv_anim_set_exec_cb(&a2, [](void* var, int32_t v) {
+            lv_obj_set_height((lv_obj_t*)var, v);
+        });
+        lv_anim_start(&a2);
+    }
+
+    void SetupTankOledFaceUI() {
+        DisplayLockGuard lock(this);
+
+        if (emotion_label_) lv_obj_add_flag(emotion_label_, LV_OBJ_FLAG_HIDDEN);
+
+        face_box_ = lv_obj_create(content_);
+        lv_obj_set_size(face_box_, 128, 48);
+        lv_obj_set_style_bg_opa(face_box_, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_width(face_box_, 0, 0);
+        lv_obj_set_style_pad_all(face_box_, 0, 0);
+        lv_obj_align(face_box_, LV_ALIGN_CENTER, 0, 0);
+
+        eye_left_ = lv_obj_create(face_box_);
+        lv_obj_set_size(eye_left_, eye_w_, eye_h_);
+        lv_obj_set_style_bg_color(eye_left_, lv_color_white(), 0);
+        lv_obj_set_style_bg_opa(eye_left_, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(eye_left_, eye_w_ / 2, 0);
+        lv_obj_set_style_border_width(eye_left_, 0, 0);
+        lv_obj_align(eye_left_, LV_ALIGN_CENTER, -eye_dist_ / 2, -3);
+
+        highlight_left_ = lv_obj_create(eye_left_);
+        lv_obj_set_size(highlight_left_, hl_size_, hl_size_);
+        lv_obj_set_style_bg_color(highlight_left_, lv_color_black(), 0);
+        lv_obj_set_style_bg_opa(highlight_left_, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(highlight_left_, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_border_width(highlight_left_, 0, 0);
+        lv_obj_align(highlight_left_, LV_ALIGN_TOP_RIGHT, -1, 1);
+
+        eye_right_ = lv_obj_create(face_box_);
+        lv_obj_set_size(eye_right_, eye_w_, eye_h_);
+        lv_obj_set_style_bg_color(eye_right_, lv_color_white(), 0);
+        lv_obj_set_style_bg_opa(eye_right_, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(eye_right_, eye_w_ / 2, 0);
+        lv_obj_set_style_border_width(eye_right_, 0, 0);
+        lv_obj_align(eye_right_, LV_ALIGN_CENTER, eye_dist_ / 2, -3);
+
+        highlight_right_ = lv_obj_create(eye_right_);
+        lv_obj_set_size(highlight_right_, hl_size_, hl_size_);
+        lv_obj_set_style_bg_color(highlight_right_, lv_color_black(), 0);
+        lv_obj_set_style_bg_opa(highlight_right_, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(highlight_right_, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_border_width(highlight_right_, 0, 0);
+        lv_obj_align(highlight_right_, LV_ALIGN_TOP_RIGHT, -1, 1);
+
+        blush_left_ = lv_obj_create(face_box_);
+        lv_obj_set_size(blush_left_, blush_gap_ * 2 + 2, blush_h_);
+        lv_obj_set_style_bg_opa(blush_left_, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_width(blush_left_, 0, 0);
+        lv_obj_set_style_pad_all(blush_left_, 0, 0);
+        lv_obj_align(blush_left_, LV_ALIGN_CENTER, -eye_dist_ / 2, eye_h_ / 2 + 3);
+
+        for (int i = 0; i < 3; i++) {
+            lv_obj_t* dash = lv_obj_create(blush_left_);
+            lv_obj_set_size(dash, 1, blush_h_);
+            lv_obj_set_style_bg_color(dash, lv_color_white(), 0);
+            lv_obj_set_style_radius(dash, 0, 0);
+            lv_obj_set_style_border_width(dash, 0, 0);
+            lv_obj_set_pos(dash, i * blush_gap_, 0);
+        }
+
+        blush_right_ = lv_obj_create(face_box_);
+        lv_obj_set_size(blush_right_, blush_gap_ * 2 + 2, blush_h_);
+        lv_obj_set_style_bg_opa(blush_right_, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_width(blush_right_, 0, 0);
+        lv_obj_set_style_pad_all(blush_right_, 0, 0);
+        lv_obj_align(blush_right_, LV_ALIGN_CENTER, eye_dist_ / 2, eye_h_ / 2 + 3);
+
+        for (int i = 0; i < 3; i++) {
+            lv_obj_t* dash = lv_obj_create(blush_right_);
+            lv_obj_set_size(dash, 1, blush_h_);
+            lv_obj_set_style_bg_color(dash, lv_color_white(), 0);
+            lv_obj_set_style_radius(dash, 0, 0);
+            lv_obj_set_style_border_width(dash, 0, 0);
+            lv_obj_set_pos(dash, i * blush_gap_, 0);
+        }
+
+        mouth_box_ = lv_obj_create(face_box_);
+        lv_obj_set_size(mouth_box_, mouth_w_ * 2 + 2, mouth_h_);
+        lv_obj_set_style_bg_opa(mouth_box_, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_width(mouth_box_, 0, 0);
+        lv_obj_set_style_pad_all(mouth_box_, 0, 0);
+        lv_obj_align(mouth_box_, LV_ALIGN_CENTER, 0, eye_h_ / 2 + 3);
+
+        mouth_left_ = lv_arc_create(mouth_box_);
+        lv_obj_set_size(mouth_left_, mouth_w_, mouth_h_);
+        lv_arc_set_angles(mouth_left_, 0, 180);
+        lv_arc_set_bg_angles(mouth_left_, 0, 180);
+        lv_obj_set_style_arc_color(mouth_left_, lv_color_white(), LV_PART_INDICATOR);
+        lv_obj_set_style_arc_color(mouth_left_, lv_color_white(), LV_PART_MAIN);
+        lv_obj_set_style_arc_width(mouth_left_, 1, LV_PART_INDICATOR);
+        lv_obj_set_style_arc_width(mouth_left_, 1, LV_PART_MAIN);
+        lv_obj_remove_style(mouth_left_, NULL, LV_PART_KNOB);
+        lv_obj_align(mouth_left_, LV_ALIGN_LEFT_MID, 0, 0);
+
+        mouth_right_ = lv_arc_create(mouth_box_);
+        lv_obj_set_size(mouth_right_, mouth_w_, mouth_h_);
+        lv_arc_set_angles(mouth_right_, 0, 180);
+        lv_arc_set_bg_angles(mouth_right_, 0, 180);
+        lv_obj_set_style_arc_color(mouth_right_, lv_color_white(), LV_PART_INDICATOR);
+        lv_obj_set_style_arc_color(mouth_right_, lv_color_white(), LV_PART_MAIN);
+        lv_obj_set_style_arc_width(mouth_right_, 1, LV_PART_INDICATOR);
+        lv_obj_set_style_arc_width(mouth_right_, 1, LV_PART_MAIN);
+        lv_obj_remove_style(mouth_right_, NULL, LV_PART_KNOB);
+        lv_obj_align(mouth_right_, LV_ALIGN_RIGHT_MID, 0, 0);
+
+        blink_timer_ = lv_timer_create(BlinkTimerCallback, 3500, this);
+        ESP_LOGI(FACE_TAG, "Tank Robot Cute Face UI initialized on OLED");
+    }
+
+public:
+    RobotT1OledFaceDisplay(esp_lcd_panel_io_handle_t panel_io, esp_lcd_panel_handle_t panel,
+                           int width, int height, bool mirror_x, bool mirror_y)
+        : OledDisplay(panel_io, panel, width, height, mirror_x, mirror_y) {
+        SetupTankOledFaceUI();
+        SetEmotion("neutral");
+    }
+
+    virtual ~RobotT1OledFaceDisplay() {
+        if (blink_timer_) {
+            lv_timer_delete(blink_timer_);
+            blink_timer_ = nullptr;
+        }
+    }
+
+    virtual void SetEmotion(const char* emotion) override {
+        DisplayLockGuard lock(this);
+        if (!face_box_) return;
+
+        current_emotion_ = emotion ? emotion : "neutral";
+
+        if (current_emotion_ == "happy" || current_emotion_ == "laughing") {
+            lv_obj_set_height(eye_left_, 4);
+            lv_obj_set_height(eye_right_, 4);
+            lv_obj_add_flag(highlight_left_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(highlight_right_, LV_OBJ_FLAG_HIDDEN);
+        } else if (current_emotion_ == "sad" || current_emotion_ == "crying") {
+            lv_obj_set_height(eye_left_, eye_h_ * 0.7);
+            lv_obj_set_height(eye_right_, eye_h_ * 0.7);
+            lv_arc_set_angles(mouth_left_, 180, 360);
+            lv_arc_set_angles(mouth_right_, 180, 360);
+        } else if (current_emotion_ == "sleepy") {
+            lv_obj_set_height(eye_left_, 1);
+            lv_obj_set_height(eye_right_, 1);
+            lv_obj_add_flag(highlight_left_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(highlight_right_, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            // Mặc định
+            lv_obj_set_height(eye_left_, eye_h_);
+            lv_obj_set_height(eye_right_, eye_h_);
+            lv_obj_remove_flag(highlight_left_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(highlight_right_, LV_OBJ_FLAG_HIDDEN);
+            lv_arc_set_angles(mouth_left_, 0, 180);
+            lv_arc_set_angles(mouth_right_, 0, 180);
+        }
+    }
+};
+
+#endif // __ROBOT_T1_FACE_DISPLAY_H__

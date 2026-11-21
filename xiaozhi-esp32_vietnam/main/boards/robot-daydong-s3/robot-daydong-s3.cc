@@ -3,6 +3,7 @@
 #include "display/lcd_display.h"
 #include "display/oled_display.h"
 #include "backlight.h"
+#include "robot_t1_face_display.h"
 #include "system_reset.h"
 #include "application.h"
 #include "button.h"
@@ -92,7 +93,7 @@ private:
         ESP_ERROR_CHECK(esp_lcd_panel_swap_xy(panel_, swap_xy));
         ESP_ERROR_CHECK(esp_lcd_panel_mirror(panel_, mirror_x, mirror_y));
 
-        display_ = new SpiLcdDisplay(panel_io_, panel_,
+        display_ = new RobotT1FaceDisplay(panel_io_, panel_,
                                     width, height, offset_x, offset_y, mirror_x, mirror_y, swap_xy);
 
         // Khởi tạo điều khiển đèn nền PWM
@@ -158,7 +159,7 @@ private:
         }
 
         ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel_, true));
-        display_ = new OledDisplay(panel_io_, panel_, 128, 64, true, true);
+        display_ = new RobotT1OledFaceDisplay(panel_io_, panel_, 128, 64, true, true);
     }
 
     void InitializeButtons() {

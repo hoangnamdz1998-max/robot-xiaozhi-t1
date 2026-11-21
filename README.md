@@ -61,7 +61,25 @@ Repository GitHub chính thức của bạn:
 
 ---
 
-## 2. TRANG WEB CẤU HÌNH ĐẢO CHIỀU ĐỘNG CƠ & MÀN HÌNH
+## 2. BIỂU CẢM MẶT ROBOT TANK DỄ THƯƠNG (MẶC ĐỊNH)
+
+Màn hình hiển thị chính của Robot T1 được thiết lập mặc định theo hình mẫu Robot Tank:
+* **Đôi mắt phát sáng Neon Cyan (`#00E5FF`):** Hình dáng to tròn bo góc dễ thương, có đốm sáng trắng lấp lánh (catchlight) ở góc trên bên phải mỗi con ngươi.
+* **Má hồng 3 vạch (`#FF6B8B`):** 3 vạch gạch nhỏ xinh xắn ửng hồng dưới mỗi mắt.
+* **Khuôn miệng mèo (`ω` / `:3`):** Nụ cười mèo cong hai bên màu trắng ngộ nghĩnh.
+* **Hiệu ứng chớp mắt tự nhiên (Natural Blinking):** Tự động chớp mắt sau mỗi 3.5 giây giúp robot có thần thái sinh động như một sinh vật sống.
+* **Biểu cảm đa dạng theo giọng nói AI:**
+  * **Mặc định / Bình thường (`neutral`, `idle`):** Mắt to tròn Cyan, đốm sáng lấp lánh, má hồng, miệng mèo `ω`.
+  * **Vui vẻ / Cười (`happy`, `laughing`):** Đôi mắt cười cong tít `^^`, má hồng rực rỡ, miệng cười tươi.
+  * **Buồn / Khóc (`sad`, `crying`):** Mắt cụp xuống, miệng méo `~`.
+  * **Tức giận (`angry`):** Mắt chuyển sang màu đỏ cam rực lửa `> <`.
+  * **Ngạc nhiên (`surprised`):** Đôi mắt mở to tròn xoe, miệng mở to `O`.
+  * **Buồn ngủ (`sleepy`):** Đôi mắt nhắm lại thành hai đường ngang `- -` thư giãn.
+* **Phụ đề hội thoại:** Nằm gọn gàng ở cạnh dưới màn hình, tự động cuộn chữ mượt mà khi robot nói chuyện mà không hề che khuất đôi mắt của robot.
+
+---
+
+## 3. TRANG WEB CẤU HÌNH ĐẢO CHIỀU ĐỘNG CƠ & MÀN HÌNH
 
 Hệ thống tích hợp sẵn một **Web Server cấu hình nội bộ** (chạy tại cổng `8080`):
 * Khi robot kết nối Wi-Fi, mở trình duyệt điện thoại hoặc máy tính truy cập:
