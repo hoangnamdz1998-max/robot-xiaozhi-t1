@@ -1,6 +1,8 @@
 #include "wifi_board.h"
 #include "codecs/no_audio_codec.h"
+#include "display/lcd_display.h"
 #include "display/oled_display.h"
+#include "backlight.h"
 #include "system_reset.h"
 #include "application.h"
 #include "button.h"
@@ -13,7 +15,9 @@
 
 #include <wifi_station.h>
 #include <esp_log.h>
+#include <driver/spi_master.h>
 #include <driver/i2c_master.h>
+#include <esp_lcd_panel_io.h>
 #include <esp_lcd_panel_ops.h>
 #include <esp_lcd_panel_vendor.h>
 
@@ -21,20 +25,88 @@
 
 class RobotDaydongS3Board : public WifiBoard {
 private:
-    i2c_master_bus_handle_t display_i2c_bus_;
+    i2c_master_bus_handle_t display_i2c_bus_ = nullptr;
     Button boot_button_;
     Display* display_ = nullptr;
+    Backlight* backlight_ = nullptr;
     MotorController* motor_controller_ = nullptr;
     RobotConfigServer* config_server_ = nullptr;
     esp_lcd_panel_io_handle_t panel_io_ = nullptr;
     esp_lcd_panel_handle_t panel_ = nullptr;
-    int screen_type_ = 0; // 0: 0.96", 1: 1.3"
+    int screen_type_ = 0; // 0: ST7735 Dọc (128x160), 1: ST7735 Ngang (160x128), 2: OLED 0.96", 3: OLED 1.3"
+
+    void InitializeSpi() {
+        spi_bus_config_t buscfg = {};
+        buscfg.mosi_io_num = DISPLAY_MOSI_PIN;
+        buscfg.miso_io_num = GPIO_NUM_NC;
+        buscfg.sclk_io_num = DISPLAY_CLK_PIN;
+        buscfg.quadwp_io_num = GPIO_NUM_NC;
+        buscfg.quadhd_io_num = GPIO_NUM_NC;
+        buscfg.max_transfer_sz = DISPLAY_WIDTH * DISPLAY_HEIGHT * sizeof(uint16_t);
+        ESP_ERROR_CHECK(spi_bus_initialize(DISPLAY_SPI_HOST, &buscfg, SPI_DMA_CH_AUTO));
+    }
+
+    void InitializeSt7735Display(bool landscape = false) {
+        InitializeSpi();
+
+        ESP_LOGI(TAG, "Initializing ST7735 1.8\" TFT SPI Display (Landscape=%d)", landscape);
+
+        esp_lcd_panel_io_spi_config_t io_config = {};
+        io_config.cs_gpio_num = DISPLAY_CS_PIN;
+        io_config.dc_gpio_num = DISPLAY_DC_PIN;
+        io_config.spi_mode = DISPLAY_SPI_MODE;
+        io_config.pclk_hz = DISPLAY_SPI_SCLK_HZ;
+        io_config.trans_queue_depth = 10;
+        io_config.lcd_cmd_bits = 8;
+        io_config.lcd_param_bits = 8;
+        ESP_ERROR_CHECK(esp_lcd_new_panel_io_spi(DISPLAY_SPI_HOST, &io_config, &panel_io_));
+
+        esp_lcd_panel_dev_config_t panel_config = {};
+        panel_config.reset_gpio_num = DISPLAY_RST_PIN;
+        panel_config.rgb_ele_order = DISPLAY_RGB_ORDER;
+        panel_config.bits_per_pixel = 16;
+        ESP_ERROR_CHECK(esp_lcd_new_panel_st7789(panel_io_, &panel_config, &panel_));
+
+        ESP_ERROR_CHECK(esp_lcd_panel_reset(panel_));
+        ESP_ERROR_CHECK(esp_lcd_panel_init(panel_));
+
+        Settings settings("robot_cfg", false);
+        bool inv_color = (settings.GetInt("inv_color", 0) == 1);
+        ESP_ERROR_CHECK(esp_lcd_panel_invert_color(panel_, inv_color));
+
+        int width = DISPLAY_WIDTH;
+        int height = DISPLAY_HEIGHT;
+        bool swap_xy = landscape;
+        bool mirror_x = DISPLAY_MIRROR_X;
+        bool mirror_y = DISPLAY_MIRROR_Y;
+        int offset_x = settings.GetInt("offset_x", DISPLAY_OFFSET_X);
+        int offset_y = settings.GetInt("offset_y", DISPLAY_OFFSET_Y);
+
+        if (landscape) {
+            width = DISPLAY_HEIGHT; // 160
+            height = DISPLAY_WIDTH; // 128
+            mirror_x = true;
+            mirror_y = false;
+        }
+
+        ESP_ERROR_CHECK(esp_lcd_panel_swap_xy(panel_, swap_xy));
+        ESP_ERROR_CHECK(esp_lcd_panel_mirror(panel_, mirror_x, mirror_y));
+
+        display_ = new SpiLcdDisplay(panel_io_, panel_,
+                                    width, height, offset_x, offset_y, mirror_x, mirror_y, swap_xy);
+
+        // Khởi tạo điều khiển đèn nền PWM
+        if (DISPLAY_BACKLIGHT_PIN != GPIO_NUM_NC) {
+            backlight_ = new PwmBacklight(DISPLAY_BACKLIGHT_PIN, DISPLAY_BACKLIGHT_OUTPUT_INVERT);
+            backlight_->RestoreBrightness();
+        }
+    }
 
     void InitializeDisplayI2c() {
         i2c_master_bus_config_t bus_config = {
             .i2c_port = (i2c_port_t)0,
-            .sda_io_num = DISPLAY_SDA_PIN,
-            .scl_io_num = DISPLAY_SCL_PIN,
+            .sda_io_num = OLED_SDA_PIN,
+            .scl_io_num = OLED_SCL_PIN,
             .clk_source = I2C_CLK_SRC_DEFAULT,
             .glitch_ignore_cnt = 7,
             .intr_priority = 0,
@@ -46,11 +118,9 @@ private:
         ESP_ERROR_CHECK(i2c_new_master_bus(&bus_config, &display_i2c_bus_));
     }
 
-    void InitializeOledDisplay() {
-        // Đọc cấu hình loại màn hình từ NVS Flash
-        Settings settings("robot_cfg", false);
-        screen_type_ = settings.GetInt("screen_type", 0);
-        ESP_LOGI(TAG, "Screen type configured: %s", (screen_type_ == 1 ? "1.3 inch (SH1106/Offset)" : "0.96 inch (SSD1306)"));
+    void InitializeOledDisplay(bool is_sh1106) {
+        InitializeDisplayI2c();
+        ESP_LOGI(TAG, "Initializing OLED Display (%s)", is_sh1106 ? "1.3 inch SH1106" : "0.96 inch SSD1306");
 
         esp_lcd_panel_io_i2c_config_t io_config = {
             .dev_addr = 0x3C,
@@ -74,13 +144,13 @@ private:
         panel_config.bits_per_pixel = 1;
 
         esp_lcd_panel_ssd1306_config_t ssd1306_config = {
-            .height = static_cast<uint8_t>(DISPLAY_HEIGHT),
+            .height = 64,
         };
         panel_config.vendor_config = &ssd1306_config;
 
         ESP_ERROR_CHECK(esp_lcd_new_panel_ssd1306(panel_io_, &panel_config, &panel_));
-
         ESP_ERROR_CHECK(esp_lcd_panel_reset(panel_));
+
         if (esp_lcd_panel_init(panel_) != ESP_OK) {
             ESP_LOGE(TAG, "Failed to initialize OLED display");
             display_ = new NoDisplay();
@@ -88,7 +158,7 @@ private:
         }
 
         ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel_, true));
-        display_ = new OledDisplay(panel_io_, panel_, DISPLAY_WIDTH, DISPLAY_HEIGHT, DISPLAY_MIRROR_X, DISPLAY_MIRROR_Y);
+        display_ = new OledDisplay(panel_io_, panel_, 128, 64, true, true);
     }
 
     void InitializeButtons() {
@@ -134,28 +204,49 @@ private:
             return true;
         });
 
-        // Lệnh giọng nói đổi màn hình
-        mcp.AddTool("self.robot.set_screen_type", "Chuyển đổi kích thước màn hình OLED (0.96 inch hoặc 1.3 inch)", PropertyList({
-            Property("size_inch", kPropertyTypeString)
+        // Lệnh giọng nói đổi cấu hình màn hình
+        mcp.AddTool("self.robot.set_screen_type", "Chuyển đổi loại màn hình (st7735, st7735_landscape, oled096, oled13)", PropertyList({
+            Property("type", kPropertyTypeString)
         }), [](const PropertyList& properties) -> ReturnValue {
-            std::string size = properties["size_inch"].value<std::string>();
+            std::string type = properties["type"].value<std::string>();
             Settings settings("robot_cfg", true);
-            if (size.find("1.3") != std::string::npos) {
+            if (type.find("land") != std::string::npos || type.find("ngang") != std::string::npos) {
                 settings.SetInt("screen_type", 1);
-                return "Đã đổi cấu hình sang màn hình 1.3 inch. Hãy khởi động lại để áp dụng.";
+                return "Đã đổi cấu hình sang màn hình ST7735 nằm ngang (160x128). Khởi động lại để áp dụng.";
+            } else if (type.find("0.96") != std::string::npos || type.find("oled") != std::string::npos) {
+                settings.SetInt("screen_type", 2);
+                return "Đã đổi cấu hình sang màn hình OLED 0.96 inch. Khởi động lại để áp dụng.";
+            } else if (type.find("1.3") != std::string::npos) {
+                settings.SetInt("screen_type", 3);
+                return "Đã đổi cấu hình sang màn hình OLED 1.3 inch. Khởi động lại để áp dụng.";
             } else {
                 settings.SetInt("screen_type", 0);
-                return "Đã đổi cấu hình sang màn hình 0.96 inch. Hãy khởi động lại để áp dụng.";
+                return "Đã đổi cấu hình sang màn hình màu TFT ST7735 1.8 inch (128x160). Khởi động lại để áp dụng.";
             }
         });
     }
 
 public:
     RobotDaydongS3Board() : boot_button_(BOOT_BUTTON_GPIO) {
-        InitializeDisplayI2c();
-        InitializeOledDisplay();
+        Settings settings("robot_cfg", false);
+        screen_type_ = settings.GetInt("screen_type", 0);
+
+        if (screen_type_ == 0) {
+            InitializeSt7735Display(false); // ST7735 Dọc 128x160 (Mặc định)
+        } else if (screen_type_ == 1) {
+            InitializeSt7735Display(true);  // ST7735 Ngang 160x128
+        } else if (screen_type_ == 3) {
+            InitializeOledDisplay(true);    // OLED 1.3" SH1106
+        } else {
+            InitializeOledDisplay(false);   // OLED 0.96" SSD1306
+        }
+
         InitializeButtons();
         InitializeTools();
+    }
+
+    virtual Backlight* GetBacklight() override {
+        return backlight_;
     }
 
     virtual Led* GetLed() override {
