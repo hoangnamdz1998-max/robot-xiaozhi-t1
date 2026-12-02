@@ -3,7 +3,9 @@
 
 #include <esp_http_server.h>
 #include <esp_log.h>
+#include <algorithm>
 #include <cstring>
+#include <vector>
 #include "settings.h"
 #include "motor_controller.h"
 
@@ -21,9 +23,11 @@ private:
         int swap_lr = settings.GetInt("swap_lr", 0);
         int screen_type = settings.GetInt("screen_type", 0); // 0: ST7735 Dọc, 1: ST7735 Ngang, 2: OLED 0.96, 3: OLED 1.3
         int inv_color = settings.GetInt("inv_color", 0);
+        int wake_thresh = settings.GetInt("wake_thresh", 55); // 45: Rất nhạy, 55: Nhạy cao (Mặc định), 65: Cân bằng, 75: Ít nhầm
+        int mic_gain = settings.GetInt("mic_gain", 100);      // 75..160 (%)
 
-        char resp[3584];
-        snprintf(resp, sizeof(resp),
+        std::vector<char> resp(5120);
+        snprintf(resp.data(), resp.size(),
             "<!DOCTYPE html><html><head><meta charset='utf-8'>"
             "<meta name='viewport' content='width=device-width,initial-scale=1'>"
             "<title>Cấu Hình Robot Xiaozhi T1</title>"
@@ -32,7 +36,7 @@ private:
             "h2{color:#38bdf8;text-align:center;margin-bottom:8px}"
             ".card{background:#1e293b;border-radius:12px;padding:16px;margin-bottom:16px;box-shadow:0 4px 6px -1px rgba(0,0,0,0.3)}"
             "h3{color:#94a3b8;margin-top:0;font-size:16px;border-bottom:1px solid #334155;padding-bottom:8px}"
-            ".row{display:flex;justify-content:space-between;align-items:center;margin:12px 0}"
+            ".row{display:flex;justify-content:space-between;align-items:center;margin:12px 0;gap:8px}"
             "label{font-size:15px}"
             "select,input[type=checkbox]{accent-color:#0284c7;cursor:pointer}"
             "select{background:#0f172a;color:#f8fafc;padding:8px 12px;border:1px solid #475569;border-radius:8px;max-width:240px}"
@@ -57,7 +61,22 @@ private:
             "<option value='3' %s>OLED 1.3\" SH1106 (I2C)</option>"
             "</select></div>"
             "<div class='row'><label>Đảo màu TFT (Invert Color)</label><input type='checkbox' name='inv_color' value='1' %s></div>"
-            "<button type='submit' class='btn-save'>💾 LƯU CẤU HÌNH & KHỞI ĐỘNG LẠI</button>"
+            "<h3>🎙️ Tối Ưu Gọi \"Hi Lily\" &amp; Micro</h3>"
+            "<div class='row'><label>Độ nhạy đánh thức:</label>"
+            "<select name='wake_thresh'>"
+            "<option value='45' %s>Rất nhạy (45%% - Gọi xa/nhẹ)</option>"
+            "<option value='55' %s>Nhạy cao (55%% - Khuyên dùng)</option>"
+            "<option value='65' %s>Cân bằng (65%%)</option>"
+            "<option value='75' %s>Khắt khe (75%% - Ít nhận nhầm)</option>"
+            "</select></div>"
+            "<div class='row'><label>Khuếch đại Mic INMP441:</label>"
+            "<select name='mic_gain'>"
+            "<option value='75' %s>75%% (Nói rất gần)</option>"
+            "<option value='100' %s>100%% (Chuẩn - Khuyên dùng)</option>"
+            "<option value='130' %s>130%% (Phòng rộng / Xa 1-2m)</option>"
+            "<option value='160' %s>160%% (Nói nhỏ / Rất xa)</option>"
+            "</select></div>"
+            "<button type='submit' class='btn-save'>💾 LƯU CẤU HÌNH &amp; KHỞI ĐỘNG LẠI</button>"
             "</form></div>"
             "<div class='card'><h3>🎮 Chạy Thử Bánh Xe (Test Động Cơ)</h3>"
             "<div class='btn-grid'>"
@@ -74,15 +93,23 @@ private:
             screen_type == 1 ? "selected" : "",
             screen_type == 2 ? "selected" : "",
             screen_type == 3 ? "selected" : "",
-            inv_color ? "checked" : ""
+            inv_color ? "checked" : "",
+            wake_thresh <= 48 ? "selected" : "",
+            (wake_thresh > 48 && wake_thresh <= 60) ? "selected" : "",
+            (wake_thresh > 60 && wake_thresh <= 70) ? "selected" : "",
+            wake_thresh > 70 ? "selected" : "",
+            mic_gain <= 85 ? "selected" : "",
+            (mic_gain > 85 && mic_gain <= 115) ? "selected" : "",
+            (mic_gain > 115 && mic_gain <= 145) ? "selected" : "",
+            mic_gain > 145 ? "selected" : ""
         );
 
         httpd_resp_set_type(req, "text/html; charset=utf-8");
-        return httpd_resp_send(req, resp, HTTPD_RESP_USE_STRLEN);
+        return httpd_resp_send(req, resp.data(), HTTPD_RESP_USE_STRLEN);
     }
 
     static esp_err_t SaveHandler(httpd_req_t *req) {
-        char buf[256];
+        char buf[384];
         int ret = httpd_req_recv(req, buf, sizeof(buf) - 1);
         if (ret <= 0) {
             httpd_resp_send_500(req);
@@ -100,12 +127,26 @@ private:
             screen_type = atoi(p_screen + 12);
         }
 
+        int wake_thresh = 55;
+        char *p_wake = strstr(buf, "wake_thresh=");
+        if (p_wake) {
+            wake_thresh = std::clamp(atoi(p_wake + 12), 40, 90);
+        }
+
+        int mic_gain = 100;
+        char *p_gain = strstr(buf, "mic_gain=");
+        if (p_gain) {
+            mic_gain = std::clamp(atoi(p_gain + 9), 50, 250);
+        }
+
         Settings settings("robot_cfg", true);
         settings.SetInt("inv_l", inv_l ? 1 : 0);
         settings.SetInt("inv_r", inv_r ? 1 : 0);
         settings.SetInt("swap_lr", swap_lr ? 1 : 0);
         settings.SetInt("inv_color", inv_color ? 1 : 0);
         settings.SetInt("screen_type", screen_type);
+        settings.SetInt("wake_thresh", wake_thresh);
+        settings.SetInt("mic_gain", mic_gain);
 
         const char *resp = "<!DOCTYPE html><html><head><meta charset='utf-8'>"
             "<meta http-equiv='refresh' content='4;url=/'>"
@@ -143,6 +184,7 @@ public:
         httpd_config_t config = HTTPD_DEFAULT_CONFIG();
         config.server_port = port;
         config.ctrl_port = port + 1;
+        config.stack_size = 6144;
 
         if (httpd_start(&server_, &config) == ESP_OK) {
             httpd_uri_t index_uri = {

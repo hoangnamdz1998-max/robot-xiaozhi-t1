@@ -6,16 +6,21 @@
 #include <driver/gpio.h>
 #include <driver/i2s_pdm.h>
 #include <mutex>
+#include <vector>
 
 class NoAudioCodec : public AudioCodec {
 protected:
     std::mutex data_if_mutex_;
+    std::vector<int32_t> rx_buffer_;
+    float dc_prev_x_ = 0.0f;
+    float dc_prev_y_ = 0.0f;
 
     virtual int Write(const int16_t* data, int samples) override;
     virtual int Read(int16_t* dest, int samples) override;
 
 public:
     virtual ~NoAudioCodec();
+    virtual void EnableInput(bool enable) override;
 };
 
 class NoAudioCodecDuplex : public NoAudioCodec {

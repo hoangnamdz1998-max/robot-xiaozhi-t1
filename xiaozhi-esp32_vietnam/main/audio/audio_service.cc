@@ -295,6 +295,9 @@ void AudioService::AudioInputTask() {
             int samples = wake_word_->GetFeedSize();
             if (samples > 0) {
                 if (ReadAudioData(data, 16000, samples)) {
+                    if (high_pass_filter_ != nullptr && codec_->input_channels() == 1) {
+                        high_pass_filter_->ProcessBuffer(data.data(), data.size());
+                    }
                     wake_word_->Feed(data);
                     continue;
                 }

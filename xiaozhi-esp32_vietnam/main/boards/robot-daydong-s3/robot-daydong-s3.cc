@@ -14,6 +14,7 @@
 #include "motor_controller.h"
 #include "robot_config_server.h"
 
+#include <algorithm>
 #include <wifi_station.h>
 #include <esp_log.h>
 #include <driver/spi_master.h>
@@ -225,6 +226,27 @@ private:
                 return "Đã đổi cấu hình sang màn hình màu TFT ST7735 1.8 inch (128x160). Khởi động lại để áp dụng.";
             }
         });
+
+        // Lệnh giọng nói điều chỉnh độ nhạy gọi wake word "Hi Lily"
+        mcp.AddTool("self.robot.set_wake_sensitivity", "Điều chỉnh độ nhạy gọi đánh thức Hi Lily (cao, trung bình, thấp)", PropertyList({
+            Property("level", kPropertyTypeString)
+        }), [](const PropertyList& properties) -> ReturnValue {
+            std::string level = properties["level"].value<std::string>();
+            Settings settings("robot_cfg", true);
+            if (level.find("cao") != std::string::npos || level.find("high") != std::string::npos || level.find("nhạy") != std::string::npos) {
+                settings.SetInt("wake_thresh", 45);
+                settings.SetInt("mic_gain", 130);
+                return "Đã tăng độ nhạy gọi Hi Lily lên mức rất cao (45%, mic 130%). Hãy khởi động lại để áp dụng.";
+            } else if (level.find("thấp") != std::string::npos || level.find("low") != std::string::npos) {
+                settings.SetInt("wake_thresh", 70);
+                settings.SetInt("mic_gain", 100);
+                return "Đã giảm độ nhạy gọi Hi Lily xuống mức ít nhầm lẫn (70%). Hãy khởi động lại để áp dụng.";
+            } else {
+                settings.SetInt("wake_thresh", 55);
+                settings.SetInt("mic_gain", 100);
+                return "Đã đặt độ nhạy gọi Hi Lily về mức chuẩn tối ưu (55%). Hãy khởi động lại để áp dụng.";
+            }
+        });
     }
 
 public:
@@ -259,6 +281,13 @@ public:
         static NoAudioCodecSimplex audio_codec(AUDIO_INPUT_SAMPLE_RATE, AUDIO_OUTPUT_SAMPLE_RATE,
             AUDIO_I2S_SPK_GPIO_BCLK, AUDIO_I2S_SPK_GPIO_LRCK, AUDIO_I2S_SPK_GPIO_DOUT,
             AUDIO_I2S_MIC_GPIO_SCK, AUDIO_I2S_MIC_GPIO_WS, AUDIO_I2S_MIC_GPIO_DIN);
+        static bool gain_initialized = false;
+        if (!gain_initialized) {
+            gain_initialized = true;
+            Settings settings("robot_cfg", false);
+            int mic_gain = std::clamp(settings.GetInt("mic_gain", 100), 50, 250);
+            audio_codec.SetInputGain(mic_gain / 100.0f);
+        }
         return &audio_codec;
     }
 

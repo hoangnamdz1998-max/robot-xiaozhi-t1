@@ -9,6 +9,7 @@
 #include <esp_nsn_models.h>
 #include <model_path.h>
 
+#include <atomic>
 #include <deque>
 #include <string>
 #include <vector>
@@ -33,6 +34,7 @@ public:
     void EncodeWakeWordData();
     bool GetWakeWordOpus(std::vector<uint8_t>& opus);
     const std::string& GetLastDetectedWakeWord() const { return last_detected_wake_word_; }
+    bool SetThreshold(float threshold);
 
 private:
     srmodel_list_t *models_ = nullptr;
@@ -44,6 +46,10 @@ private:
     std::function<void(const std::string& wake_word)> wake_word_detected_callback_;
     AudioCodec* codec_ = nullptr;
     std::string last_detected_wake_word_;
+    int wakenet_model_count_ = 1;
+    std::atomic<bool> running_{false};
+    std::atomic<bool> reset_pending_{false};
+    std::mutex feed_mutex_;
 
     TaskHandle_t wake_word_encode_task_ = nullptr;
     StaticTask_t* wake_word_encode_task_buffer_ = nullptr;

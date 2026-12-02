@@ -82,7 +82,7 @@ Màn hình hiển thị chính của Robot T1 được thiết lập mặc đị
 
 ---
 
-## 3. TRANG WEB CẤU HÌNH ĐẢO CHIỀU ĐỘNG CƠ & MÀN HÌNH
+## 3. TRANG WEB CẤU HÌNH ĐỘNG CƠ, MÀN HÌNH & ĐỘ NHẠY "HI LILY"
 
 Hệ thống tích hợp sẵn một **Web Server cấu hình nội bộ** (chạy tại cổng `8080`):
 * Khi robot kết nối Wi-Fi, mở trình duyệt điện thoại hoặc máy tính truy cập:
@@ -94,13 +94,17 @@ Hệ thống tích hợp sẵn một **Web Server cấu hình nội bộ** (ch�
      * `TFT ST7735 1.8" (Ngang 160x128)`: Dành cho robot thiết kế màn hình nằm ngang.
      * `OLED 0.96" SSD1306 (I2C)` & `OLED 1.3" SH1106 (I2C)`: Tùy chọn dự phòng nếu cắm lại màn OLED.
   3. **Đảo màu TFT (Invert Color):** Nếu màn hình hiển thị nền trắng thay vì đen (do phiên bản ST7735 vs ST7735S), chỉ cần tích ô này và Lưu.
-  4. **Bàn phím Test động cơ:** Bấm Tiến, Lùi, Cua Trái, Cua Phải, Dừng lại trực tiếp trên web.
-  5. **Lưu cấu hình:** Tự động ghi vào bộ nhớ Flash NVS và khởi động lại robot.
+  4. **Tối ưu gọi Wake Word ("Hi Lily") & Micro INMP441:**
+     * **Độ nhạy đánh thức (`45%` / `55%` / `65%` / `75%`):** Mặc định `55%` (`DET_MODE_95` + AGC WakeNet) giúp gọi *"Hi Lily"* nhạy và ổn định hơn hẳn.
+     * **Khuếch đại Mic INMP441 (`75%` / `100%` / `130%` / `160%`):** Tích hợp bộ lọc cắt DC offset & tiếng ù tần số thấp (~65Hz), cho phép tăng độ lợi mic khi đặt robot xa 1–2m.
+  5. **Bàn phím Test động cơ:** Bấm Tiến, Lùi, Cua Trái, Cua Phải, Dừng lại trực tiếp trên web.
+  6. **Lưu cấu hình:** Tự động ghi vào bộ nhớ Flash NVS và khởi động lại robot.
 
 > Ngoài ra bạn có thể ra lệnh bằng giọng nói:
 > * *"Robot đảo chiều bánh trái"*
 > * *"Robot đảo chiều bánh phải"*
 > * *"Đổi màn hình ngang"* hoặc *"Đổi màn hình dọc"*
+> * *"Tăng độ nhạy gọi Hi Lily lên cao"* hoặc *"Giảm độ nhạy gọi Hi Lily"*
 
 ---
 

@@ -240,18 +240,35 @@ int NoAudioCodec::Write(const int16_t* data, int samples) {
 int NoAudioCodec::Read(int16_t* dest, int samples) {
     size_t bytes_read;
 
-    std::vector<int32_t> bit32_buffer(samples);
-    if (i2s_channel_read(rx_handle_, bit32_buffer.data(), samples * sizeof(int32_t), &bytes_read, portMAX_DELAY) != ESP_OK) {
+    if (rx_buffer_.size() < static_cast<size_t>(samples)) {
+        rx_buffer_.resize(samples);
+    }
+    if (i2s_channel_read(rx_handle_, rx_buffer_.data(), samples * sizeof(int32_t), &bytes_read, portMAX_DELAY) != ESP_OK) {
         ESP_LOGE(TAG, "Read Failed!");
         return 0;
     }
 
     samples = bytes_read / sizeof(int32_t);
+    const float gain = (input_gain_ > 0.0f) ? input_gain_ : 1.0f;
     for (int i = 0; i < samples; i++) {
-        int32_t value = bit32_buffer[i] >> 12;
-        dest[i] = (value > INT16_MAX) ? INT16_MAX : (value < -INT16_MAX) ? -INT16_MAX : (int16_t)value;
+        // High-pass / DC-blocking filter (~65Hz cutoff at 16kHz) removes INMP441 DC offset and motor hum
+        float x = static_cast<float>(rx_buffer_[i] >> 12);
+        float y = x - dc_prev_x_ + 0.975f * dc_prev_y_;
+        dc_prev_x_ = x;
+        dc_prev_y_ = y;
+
+        int32_t value = static_cast<int32_t>(y * gain);
+        dest[i] = (value > INT16_MAX) ? INT16_MAX : (value < -INT16_MAX) ? -INT16_MAX : static_cast<int16_t>(value);
     }
     return samples;
+}
+
+void NoAudioCodec::EnableInput(bool enable) {
+    if (enable && !input_enabled_) {
+        dc_prev_x_ = 0.0f;
+        dc_prev_y_ = 0.0f;
+    }
+    AudioCodec::EnableInput(enable);
 }
 
 // Delegating constructor: calls the main constructor with default slot mask
