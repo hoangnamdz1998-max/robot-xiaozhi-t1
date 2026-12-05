@@ -264,8 +264,13 @@ bool Esp32Music::Download(const std::string& song_name, const std::string& artis
     song_name_displayed_ = false;
     full_info_displayed_ = false;
 
-    /* Start streaming */
-    StartStreaming(current_music_url_);
+    /* Start streaming and verify audio source actually connects & receives valid audio */
+    if (!StartStreaming(current_music_url_) || !WaitForStreamReady(3500)) {
+        ESP_LOGE(TAG, "Audio stream unreachable or invalid: %s", current_music_url_.c_str());
+        StopStreaming();
+        cJSON_Delete(root);
+        return false;
+    }
 
     /* Build lyric URL & start lyrics if in lyric display mode */
     if (cJSON_IsString(j_lyric) && j_lyric->valuestring && strlen(j_lyric->valuestring) > 0) {
@@ -305,7 +310,7 @@ std::string Esp32Music::GetDownloadResult()
 bool Esp32Music::StartStreaming(const std::string& music_url)
 {
     ESP_LOGI(TAG, "StartStreaming: %s", music_url.c_str());
-    return StartStream(music_url, AudioDecoderType::MP3);
+    return StartStream(music_url, AudioDecoderType::AUTO);
 }
 
 bool Esp32Music::StopStreaming()

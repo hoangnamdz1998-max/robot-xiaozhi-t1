@@ -102,6 +102,7 @@ bool AudioStreamPlayer::StartStream(const std::string& source, AudioDecoderType 
     total_frames_decoded_ = 0;
     buffer_size_          = 0;
     content_length_       = 0;
+    stream_health_        = 0;
 
     ClearAudioBuffer();
 
@@ -290,6 +291,26 @@ void AudioStreamPlayer::ResumeStream()
     OnPauseStateChanged(false);
 }
 
+bool AudioStreamPlayer::WaitForStreamReady(int timeout_ms)
+{
+    int elapsed = 0;
+    while (elapsed < timeout_ms) {
+        int health = stream_health_.load();
+        if (health > 0) {
+            return true;
+        }
+        if (health < 0 || player_state_.load() == AudioPlayerState::Error) {
+            return false;
+        }
+        if (!is_source_active_.load() && !is_playing_.load()) {
+            return false;
+        }
+        vTaskDelay(pdMS_TO_TICKS(50));
+        elapsed += 50;
+    }
+    return stream_health_.load() > 0;
+}
+
 void AudioStreamPlayer::SetDisplayMode(DisplayMode mode)
 {
     display_mode_ = mode;
@@ -326,8 +347,14 @@ void AudioStreamPlayer::SourceDataLoop(const std::string& source)
 {
     ESP_LOGI(TAG, "HTTP source started: %s", source.c_str());
 
+    auto mark_failed = [&]() {
+        stream_health_ = -1;
+        if (buffer_data_sem_) xSemaphoreGive(buffer_data_sem_);
+    };
+
     if (source.empty() || source.find("http") != 0) {
         ESP_LOGE(TAG, "Invalid URL: %s", source.c_str());
+        mark_failed();
         return;
     }
 
@@ -339,6 +366,11 @@ void AudioStreamPlayer::SourceDataLoop(const std::string& source)
 
     while (redirects <= max_redirects) {
         http = std::unique_ptr<Http>(network->CreateHttp(0));
+        if (!http) {
+            ESP_LOGE(TAG, "Failed to allocate HTTP client");
+            mark_failed();
+            return;
+        }
         http->SetHeader("User-Agent", "ESP32-Music-Player/1.0");
         http->SetHeader("Accept", "*/*");
         http->SetHeader("Range", "bytes=0-");
@@ -347,6 +379,7 @@ void AudioStreamPlayer::SourceDataLoop(const std::string& source)
 
         if (!http->Open("GET", current_url)) {
             ESP_LOGE(TAG, "Failed to connect: %s", current_url.c_str());
+            mark_failed();
             return;
         }
 
@@ -356,6 +389,7 @@ void AudioStreamPlayer::SourceDataLoop(const std::string& source)
             http->Close();
             if (location.empty()) {
                 ESP_LOGE(TAG, "HTTP %d redirect without Location header", status);
+                mark_failed();
                 return;
             }
             ESP_LOGI(TAG, "HTTP %d redirect -> %s", status, location.c_str());
@@ -367,6 +401,7 @@ void AudioStreamPlayer::SourceDataLoop(const std::string& source)
         if (status != 200 && status != 206) {
             ESP_LOGE(TAG, "HTTP status %d for: %s", status, current_url.c_str());
             http->Close();
+            mark_failed();
             return;
         }
 
@@ -375,6 +410,7 @@ void AudioStreamPlayer::SourceDataLoop(const std::string& source)
 
     if (redirects > max_redirects) {
         ESP_LOGE(TAG, "Too many redirects (%d)", redirects);
+        mark_failed();
         return;
     }
 
@@ -388,6 +424,7 @@ void AudioStreamPlayer::SourceDataLoop(const std::string& source)
     if (!buf) {
         ESP_LOGE(TAG, "Read buffer alloc failed");
         http->Close();
+        mark_failed();
         return;
     }
 
@@ -418,11 +455,38 @@ void AudioStreamPlayer::SourceDataLoop(const std::string& source)
 
         reconnects = 0;
 
-        /* Format detection on first chunk */
+        /* Format & error-page detection on first chunk */
         if (total == 0 && n >= 4) {
+            auto starts_with_ci = [](const char* data, size_t len, const char* prefix) {
+                size_t plen = strlen(prefix);
+                if (len < plen) return false;
+                for (size_t i = 0; i < plen; ++i) {
+                    char a = data[i];
+                    char b = prefix[i];
+                    if (a >= 'A' && a <= 'Z') a += ('a' - 'A');
+                    if (a != b) return false;
+                }
+                return true;
+            };
             const uint8_t* d = (const uint8_t*)buf;
+            bool is_text_error = starts_with_ci(buf, n, "<html") ||
+                                 starts_with_ci(buf, n, "<!doc") ||
+                                 starts_with_ci(buf, n, "<?xml") ||
+                                 starts_with_ci(buf, n, "<head") ||
+                                 (d[0] == '{' && memchr(buf, '"', std::min<size_t>(n, 64)) != nullptr);
+            if (is_text_error) {
+                ESP_LOGE(TAG, "Server returned HTML/JSON instead of audio stream");
+                mark_failed();
+                break;
+            }
+            if (decoder_type_ == AudioDecoderType::AUTO) {
+                decoder_type_ = DetectStreamType(d, n);
+                ESP_LOGI(TAG, "Auto-detected stream type=%d", (int)decoder_type_);
+            }
             if (memcmp(d, "ID3", 3) == 0) {
                 ESP_LOGI(TAG, "Detected MP3 (ID3 tag)");
+            } else if ((d[0] & 0xFF) == 0xFF && (d[1] & 0xF6) == 0xF0) {
+                ESP_LOGI(TAG, "Detected AAC ADTS frame");
             } else if ((d[0] & 0xFF) == 0xFF && (d[1] & 0xE0) == 0xE0) {
                 ESP_LOGI(TAG, "Detected raw MP3 frame");
             } else {
@@ -434,6 +498,10 @@ void AudioStreamPlayer::SourceDataLoop(const std::string& source)
         if (!PushToBuffer(buf, n)) break;
 
         total += n;
+        if (stream_health_.load() == 0 && total >= 4096) {
+            stream_health_ = 1;
+            if (buffer_data_sem_) xSemaphoreGive(buffer_data_sem_);
+        }
         log_counter += n;
         if (log_counter >= AUDIO_LOG_INTERVAL) {
             log_counter = 0;
@@ -443,6 +511,16 @@ void AudioStreamPlayer::SourceDataLoop(const std::string& source)
 
     heap_caps_free(buf);
     http->Close();
+
+    if (stream_health_.load() == 0) {
+        if (total >= 512) {
+            stream_health_ = 1;
+        } else {
+            ESP_LOGE(TAG, "Stream ended with insufficient audio (%zu bytes)", total);
+            stream_health_ = -1;
+        }
+        if (buffer_data_sem_) xSemaphoreGive(buffer_data_sem_);
+    }
 
     ESP_LOGI(TAG, "HTTP source finished. Total: %zu bytes", total);
 }
@@ -496,8 +574,21 @@ void AudioStreamPlayer::PlayLoop()
     current_play_time_ms_ = 0;
     total_frames_decoded_ = 0;
 
-    // NOTE: Device idle transition is now handled externally by
-    // Application::EnsureIdleForMedia() before starting playback.
+    /* Wait until HTTP source confirms valid audio data before entering Playing */
+    while (is_playing_ && stream_health_.load() == 0 && (is_source_active_ || buffer_size_ > 0)) {
+        xSemaphoreTake(buffer_data_sem_, pdMS_TO_TICKS(100));
+    }
+
+    if (!is_playing_ || stream_health_.load() < 0 || buffer_size_ == 0) {
+        ESP_LOGE(TAG, "PlayLoop aborted: stream failed or empty (health=%d, buf=%zu)",
+                 stream_health_.load(), buffer_size_);
+        is_playing_ = false;
+        ClearAudioBuffer();
+        SetPlayerState(AudioPlayerState::Error);
+        return;
+    }
+
+    // NOTE: Device idle transition is handled by Application callbacks.
     SetPlayerState(AudioPlayerState::Playing);
 
     if (!audio_codec_) {
@@ -544,6 +635,10 @@ void AudioStreamPlayer::PlayLoop()
         {
             SetPlayerState(AudioPlayerState::Idle);
         }
+    } else if (player_state_.load() != AudioPlayerState::Stopping) {
+        ClearAudioBuffer();
+        ResetSampleRate();
+        SetPlayerState(AudioPlayerState::Error);
     }
 
     ESP_LOGI(TAG, "PlayLoop finished");
@@ -1047,11 +1142,13 @@ void AudioStreamPlayer::CleanupDecoder()
 AudioDecoderType AudioStreamPlayer::DetectStreamType(const uint8_t* data, size_t len)
 {
     if (!data || len < 4) return AudioDecoderType::MP3;
+    if (memcmp(data, "RIFF", 4) == 0) return AudioDecoderType::WAV;
+    if (memcmp(data, "fLaC", 4) == 0) return AudioDecoderType::FLAC;
     if (memcmp(data, "ID3", 3) == 0) return AudioDecoderType::MP3;
+    if ((data[0] & 0xFF) == 0xFF && (data[1] & 0xF6) == 0xF0)
+        return AudioDecoderType::AAC;
     if ((data[0] & 0xFF) == 0xFF && (data[1] & 0xE0) == 0xE0)
         return AudioDecoderType::MP3;
-    if ((data[0] & 0xFF) == 0xFF && (data[1] & 0xF0) == 0xF0)
-        return AudioDecoderType::AAC;
     return AudioDecoderType::MP3;
 }
 

@@ -34,6 +34,13 @@ private:
 
     lv_timer_t* idle_timer_ = nullptr;
     std::string current_emotion_ = "neutral";
+    bool media_overlay_active_ = false;
+
+    void CancelEyeAnimations() {
+        if (eye_left_) lv_anim_del(eye_left_, nullptr);
+        if (eye_right_) lv_anim_del(eye_right_, nullptr);
+        lv_anim_del(this, nullptr);
+    }
 
     int eye_w_ = 28;
     int eye_h_ = 34;
@@ -139,7 +146,7 @@ private:
     // Timer tự động thực hiện hành động ngẫu nhiên khi rảnh rỗi (Idle Behavior)
     static void IdleTimerCallback(lv_timer_t* timer) {
         auto* self = static_cast<RobotT1FaceDisplay*>(lv_timer_get_user_data(timer));
-        if (!self) return;
+        if (!self || !self->face_box_ || self->media_overlay_active_) return;
 
         // Chỉ chớp mắt và ngó qua lại khi đang ở trạng thái mặc định/rảnh rỗi
         if (self->current_emotion_ == "neutral" || self->current_emotion_ == "idle" || self->current_emotion_ == "staticstate") {
@@ -327,11 +334,24 @@ public:
         }
     }
 
+    virtual void SetMediaOverlayActive(bool active) override {
+        {
+            DisplayLockGuard lock(this);
+            media_overlay_active_ = active;
+            CancelEyeAnimations();
+        }
+        SpiLcdDisplay::SetMediaOverlayActive(active);
+        if (!active) {
+            SetEmotion("neutral");
+        }
+    }
+
     virtual void SetEmotion(const char* emotion) override {
         DisplayLockGuard lock(this);
         if (!face_box_) return;
 
         current_emotion_ = emotion ? emotion : "neutral";
+        CancelEyeAnimations();
 
         // Khi chuyển đổi cảm xúc, luôn trả vị trí nhìn về chính giữa
         UpdateEyePositions(0, 0);
@@ -363,7 +383,7 @@ public:
             lv_obj_add_flag(highlight_right_, LV_OBJ_FLAG_HIDDEN);
             lv_obj_add_flag(blush_left_, LV_OBJ_FLAG_HIDDEN);
             lv_obj_add_flag(blush_right_, LV_OBJ_FLAG_HIDDEN);
-        } else if (current_emotion_ == "sleepy" || current_emotion_ == "relaxed") {
+        } else if (current_emotion_ == "sleepy") {
             lv_obj_set_height(eye_left_, 2);
             lv_obj_set_height(eye_right_, 2);
             lv_obj_add_flag(highlight_left_, LV_OBJ_FLAG_HIDDEN);
@@ -410,6 +430,13 @@ private:
     lv_obj_t* mouth_right_ = nullptr;
     lv_timer_t* idle_timer_ = nullptr;
     std::string current_emotion_ = "neutral";
+    bool media_overlay_active_ = false;
+
+    void CancelEyeAnimations() {
+        if (eye_left_) lv_anim_del(eye_left_, nullptr);
+        if (eye_right_) lv_anim_del(eye_right_, nullptr);
+        lv_anim_del(this, nullptr);
+    }
 
     int eye_w_ = 20;
     int eye_h_ = 24;
@@ -503,7 +530,7 @@ private:
 
     static void IdleTimerCallback(lv_timer_t* timer) {
         auto* self = static_cast<RobotT1OledFaceDisplay*>(lv_timer_get_user_data(timer));
-        if (!self) return;
+        if (!self || !self->face_box_ || self->media_overlay_active_) return;
 
         if (self->current_emotion_ == "neutral" || self->current_emotion_ == "idle") {
             uint32_t r = esp_random() % 100;
@@ -643,11 +670,24 @@ public:
         }
     }
 
+    virtual void SetMediaOverlayActive(bool active) override {
+        {
+            DisplayLockGuard lock(this);
+            media_overlay_active_ = active;
+            CancelEyeAnimations();
+        }
+        OledDisplay::SetMediaOverlayActive(active);
+        if (!active) {
+            SetEmotion("neutral");
+        }
+    }
+
     virtual void SetEmotion(const char* emotion) override {
         DisplayLockGuard lock(this);
         if (!face_box_) return;
 
         current_emotion_ = emotion ? emotion : "neutral";
+        CancelEyeAnimations();
         UpdateEyePositions(0, 0);
 
         if (current_emotion_ == "happy" || current_emotion_ == "laughing") {

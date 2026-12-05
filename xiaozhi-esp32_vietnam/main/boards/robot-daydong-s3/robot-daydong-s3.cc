@@ -13,6 +13,7 @@
 #include "settings.h"
 #include "motor_controller.h"
 #include "robot_config_server.h"
+#include "power_save_timer.h"
 
 #include <algorithm>
 #include <wifi_station.h>
@@ -33,6 +34,7 @@ private:
     Backlight* backlight_ = nullptr;
     MotorController* motor_controller_ = nullptr;
     RobotConfigServer* config_server_ = nullptr;
+    PowerSaveTimer* power_save_timer_ = nullptr;
     esp_lcd_panel_io_handle_t panel_io_ = nullptr;
     esp_lcd_panel_handle_t panel_ = nullptr;
     int screen_type_ = 0; // 0: ST7735 Dọc (128x160), 1: ST7735 Ngang (160x128), 2: OLED 0.96", 3: OLED 1.3"
@@ -163,8 +165,39 @@ private:
         display_ = new RobotT1OledFaceDisplay(panel_io_, panel_, 128, 64, true, true);
     }
 
+    void InitializePowerSaveTimer() {
+        // cpu_max_freq = -1 để giữ WakeNet ("Hi Lily") luôn lắng nghe ngay cả khi màn hình vào chế độ ngủ
+        power_save_timer_ = new PowerSaveTimer(-1, 60, -1);
+        power_save_timer_->OnEnterSleepMode([this]() {
+            ESP_LOGI(TAG, "Entering sleep mode (dim backlight + sleepy eyes)");
+            Application::GetInstance().Schedule([this]() {
+                if (backlight_) {
+                    backlight_->SetBrightness(15);
+                }
+                if (display_) {
+                    display_->SetEmotion("sleepy");
+                }
+            });
+        });
+        power_save_timer_->OnExitSleepMode([this]() {
+            ESP_LOGI(TAG, "Exiting sleep mode (restore backlight + neutral eyes)");
+            Application::GetInstance().Schedule([this]() {
+                if (backlight_) {
+                    backlight_->RestoreBrightness();
+                }
+                if (display_) {
+                    display_->SetEmotion("neutral");
+                }
+            });
+        });
+        power_save_timer_->SetEnabled(true);
+    }
+
     void InitializeButtons() {
         boot_button_.OnClick([this]() {
+            if (power_save_timer_) {
+                power_save_timer_->WakeUp();
+            }
             auto& app = Application::GetInstance();
             if (app.GetDeviceState() == kDeviceStateStarting && !WifiStation::GetInstance().IsConnected()) {
                 ResetWifiConfiguration();
@@ -266,6 +299,17 @@ public:
 
         InitializeButtons();
         InitializeTools();
+        InitializePowerSaveTimer();
+    }
+
+    virtual void SetPowerSaveMode(bool enabled) override {
+        if (power_save_timer_) {
+            if (!enabled) {
+                power_save_timer_->WakeUp();
+            }
+            power_save_timer_->SetEnabled(enabled);
+        }
+        WifiBoard::SetPowerSaveMode(enabled);
     }
 
     virtual Backlight* GetBacklight() override {

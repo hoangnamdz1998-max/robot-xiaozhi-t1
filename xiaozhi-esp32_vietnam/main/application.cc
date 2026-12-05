@@ -547,7 +547,12 @@ void Application::Start() {
             } else if (strcmp(state->valuestring, "stop") == 0) {
                 Schedule([this]() {
                     if (device_state_ == kDeviceStateSpeaking) {
-                        if (listening_mode_ == kListeningModeManualStop) {
+                        if (IsMediaPlaying() || (music_ && music_->IsDownloading())) {
+                            if (protocol_ && protocol_->IsAudioChannelOpened()) {
+                                protocol_->CloseAudioChannel();
+                            }
+                            SetDeviceState(kDeviceStateIdle);
+                        } else if (listening_mode_ == kListeningModeManualStop) {
                             SetDeviceState(kDeviceStateIdle);
                         } else {
                             SetDeviceState(kDeviceStateListening);
@@ -955,6 +960,10 @@ bool Application::CanEnterSleepMode() {
         return false;
     }
 
+    if (IsMediaPlaying() || (music_ && music_->IsDownloading())) {
+        return false;
+    }
+
     // Now it is safe to enter sleep mode
     return true;
 }
@@ -1099,11 +1108,8 @@ bool Application::PlayMusic(const std::string& song_name, const std::string& art
         return false;
     }
 
-    // Stop other media before playing music
+    // Stop other media before playing music (keep audio channel alive until download verifies)
     StopOtherMedia(MediaComponent::kMusic);
-
-    // Ensure device is idle before starting playback
-    EnsureIdleForMedia();
 
     ESP_LOGI(TAG, "PlayMusic: song='%s' artist='%s'", song_name.c_str(), artist_name.c_str());
     if (!music_->Download(song_name, artist_name)) {
@@ -1253,30 +1259,32 @@ bool Application::EnsureIdleForMedia() {
         return true;
     }
 
-    // Only transition from Listening / Speaking to Idle
-    if (ds != kDeviceStateListening && ds != kDeviceStateSpeaking) {
-        ESP_LOGW(TAG, "EnsureIdleForMedia: unexpected state %s, forcing idle",
-                 STATE_STRINGS[ds]);
-        SetDeviceState(kDeviceStateIdle);
-        return true;
-    }
+    // Request clean main-loop transition without bouncing ToggleChatState()
+    Schedule([this]() {
+        if (device_state_ == kDeviceStateSpeaking) {
+            AbortSpeaking(kAbortReasonNone);
+        }
+        if (protocol_ && protocol_->IsAudioChannelOpened()) {
+            protocol_->CloseAudioChannel();
+        }
+        if (device_state_ != kDeviceStateIdle) {
+            SetDeviceState(kDeviceStateIdle);
+        }
+    });
 
-    // Toggle chat to end the conversation and return to idle
     constexpr int kMaxRetries = 10;
-    constexpr int kRetryDelayMs = 200;
+    constexpr int kRetryDelayMs = 50;
     for (int i = 0; i < kMaxRetries; ++i) {
-        ToggleChatState();
         vTaskDelay(pdMS_TO_TICKS(kRetryDelayMs));
-        ds = device_state_;
-        if (ds == kDeviceStateIdle) {
-            ESP_LOGI(TAG, "EnsureIdleForMedia: entered idle after %d toggle(s)", i + 1);
+        if (device_state_ == kDeviceStateIdle) {
+            ESP_LOGI(TAG, "EnsureIdleForMedia: entered idle after %d ms", (i + 1) * kRetryDelayMs);
             return true;
         }
     }
 
-    ESP_LOGW(TAG, "EnsureIdleForMedia: timeout — forcing idle");
-    SetDeviceState(kDeviceStateIdle);
-    return true;
+    ESP_LOGW(TAG, "EnsureIdleForMedia: pending main-loop idle transition (state=%s)",
+             STATE_STRINGS[device_state_]);
+    return false;
 }
 
 /* ------------------------------------------------------------------
@@ -1423,9 +1431,11 @@ void Application::SetupAudioPlayerCallback(AudioStreamPlayer* player) {
                 oled->SetMediaOverlayActive(true);
                 ESP_LOGI(TAG, "OLED SpectrumManager started with status bar height %d", status_h);
             }
-        } else if (old_state == AudioPlayerState::Playing &&
+        } else if ((old_state == AudioPlayerState::Playing ||
+                    old_state == AudioPlayerState::Loading) &&
                    (new_state == AudioPlayerState::Idle ||
-                    new_state == AudioPlayerState::Stopping)) {
+                    new_state == AudioPlayerState::Stopping ||
+                    new_state == AudioPlayerState::Error)) {
             if (music_visualizer_) {
                 music_visualizer_->Stop();
             }

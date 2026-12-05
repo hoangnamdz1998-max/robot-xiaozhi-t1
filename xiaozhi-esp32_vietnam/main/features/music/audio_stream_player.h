@@ -47,7 +47,7 @@ class AudioCodec;
 #define AUDIO_BUF_MAX_SIZE          (256 * 1024)
 
 /** Minimum buffered data before playback starts -- HTTP streams */
-#define AUDIO_BUF_MIN_SIZE          (32 * 1024)
+#define AUDIO_BUF_MIN_SIZE          (12 * 1024)
 
 /** Minimum buffered data before playback starts -- local file */
 #define AUDIO_FILE_BUF_MIN_SIZE     (8 * 1024)
@@ -182,6 +182,7 @@ public:
     bool  StartStream(const std::string& source,
                       AudioDecoderType type = AudioDecoderType::MP3);
     bool  StopStream();
+    bool  WaitForStreamReady(int timeout_ms = 3500);
 
     virtual bool IsPlaying() const     { return is_playing_.load(); }
     bool  IsDownloading() const        { return is_source_active_.load(); }
@@ -306,6 +307,7 @@ private:
     std::atomic<bool> is_paused_;
     std::atomic<DisplayMode> display_mode_;
     std::atomic<AudioPlayerState> player_state_{AudioPlayerState::Idle};
+    std::atomic<int> stream_health_{0}; // 0: connecting, 1: ready, -1: failed
     float volume_factor_;
 
     /* ---- Audio codec (direct output) ---- */
