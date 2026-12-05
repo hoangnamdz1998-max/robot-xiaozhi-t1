@@ -19,9 +19,13 @@
 #include "features/QRCode/qrcode_display.h"
 
 #include <esp_log.h>
+#include <esp_random.h>
 #include <cJSON.h>
 #include <algorithm>
+#include <cctype>
 #include <cstring>
+#include <utility>
+#include <vector>
 
 #define TAG "McpFeatures"
 
@@ -83,8 +87,214 @@ void McpFeatureTools::RegisterIp2QrCodeTool(std::function<void(bool)> overlay_cb
 }
 
 /* ------------------------------------------------------------------ */
-/*  Online Music tools                                                 */
+/*  Online Music tools & Smart Topic Resolver                          */
 /* ------------------------------------------------------------------ */
+
+namespace {
+
+std::string ToLowerUtf8(const std::string& input) {
+    std::string out;
+    out.reserve(input.size());
+    for (size_t i = 0; i < input.size(); ++i) {
+        unsigned char c = static_cast<unsigned char>(input[i]);
+        if (c < 0x80) {
+            out.push_back(static_cast<char>(std::tolower(c)));
+        } else {
+            out.push_back(input[i]);
+        }
+    }
+    static const std::pair<const char*, const char*> kVnUpper[] = {
+        {"À", "à"}, {"Á", "á"}, {"Ả", "ả"}, {"Ã", "ã"}, {"Ạ", "ạ"},
+        {"Ă", "ă"}, {"Ằ", "ằ"}, {"Ắ", "ắ"}, {"Ẳ", "ẳ"}, {"Ẵ", "ẵ"}, {"Ặ", "ặ"},
+        {"Â", "â"}, {"Ầ", "ầ"}, {"Ấ", "ấ"}, {"Ẩ", "ẩ"}, {"Ẫ", "ẫ"}, {"Ậ", "ậ"},
+        {"Đ", "đ"},
+        {"È", "è"}, {"É", "é"}, {"Ẻ", "ẻ"}, {"Ẽ", "ẽ"}, {"Ẹ", "ẹ"},
+        {"Ê", "ê"}, {"Ề", "ề"}, {"Ế", "ế"}, {"Ể", "ể"}, {"Ễ", "ễ"}, {"Ệ", "ệ"},
+        {"Ì", "ì"}, {"Í", "í"}, {"Ỉ", "ỉ"}, {"Ĩ", "ĩ"}, {"Ị", "ị"},
+        {"Ò", "ò"}, {"Ó", "ó"}, {"Ỏ", "ỏ"}, {"Õ", "õ"}, {"Ọ", "ọ"},
+        {"Ô", "ô"}, {"Ồ", "ồ"}, {"Ố", "ố"}, {"Ổ", "ổ"}, {"Ỗ", "ỗ"}, {"Ộ", "ộ"},
+        {"Ơ", "ơ"}, {"Ờ", "ờ"}, {"Ớ", "ớ"}, {"Ở", "ở"}, {"Ỡ", "ỡ"}, {"Ợ", "ợ"},
+        {"Ù", "ù"}, {"Ú", "ú"}, {"Ủ", "ủ"}, {"Ũ", "ũ"}, {"Ụ", "ụ"},
+        {"Ư", "ư"}, {"Ừ", "ừ"}, {"Ứ", "ứ"}, {"Ử", "ử"}, {"Ữ", "ữ"}, {"Ự", "ự"},
+        {"Ỳ", "ỳ"}, {"Ý", "ý"}, {"Ỷ", "ỷ"}, {"Ỹ", "ỹ"}, {"Ỵ", "ỵ"}
+    };
+    for (const auto& kv : kVnUpper) {
+        size_t pos = 0;
+        const size_t klen = std::strlen(kv.first);
+        const size_t vlen = std::strlen(kv.second);
+        while ((pos = out.find(kv.first, pos)) != std::string::npos) {
+            out.replace(pos, klen, kv.second);
+            pos += vlen;
+        }
+    }
+    return out;
+}
+
+bool ContainsAny(const std::string& text, const std::vector<const char*>& keywords) {
+    for (const char* kw : keywords) {
+        if (text.find(kw) != std::string::npos) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::string StripWrapperWords(std::string text) {
+    static const char* kWrappers[] = {
+        "mở giúp tôi", "mở cho tôi", "mở cho mình", "phát giúp tôi", "phát cho tôi",
+        "một bài hát", "một bài", "1 bài hát", "1 bài", "bài hát", "bài",
+        "thể loại", "chủ đề", "tuyển tập", "liên khúc", "nhạc",
+        "mở", "phát", "nghe", "bất kỳ", "nào đó", "ngẫu nhiên", "random",
+        "cho tôi", "cho bé", "cho mình", "đi", "nhé", "nha", "hay nhất", "hay"
+    };
+    for (const char* w : kWrappers) {
+        size_t pos = 0;
+        const size_t len = std::strlen(w);
+        while ((pos = text.find(w, pos)) != std::string::npos) {
+            text.replace(pos, len, " ");
+        }
+    }
+    std::string collapsed;
+    bool prev_space = true;
+    for (char ch : text) {
+        if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n') {
+            if (!prev_space) {
+                collapsed.push_back(' ');
+                prev_space = true;
+            }
+        } else {
+            collapsed.push_back(ch);
+            prev_space = false;
+        }
+    }
+    if (!collapsed.empty() && collapsed.back() == ' ') {
+        collapsed.pop_back();
+    }
+    return collapsed;
+}
+
+struct TopicPlaylist {
+    std::vector<const char*> keywords;
+    std::vector<const char*> songs;
+};
+
+const std::vector<TopicPlaylist>& GetTopicPlaylists() {
+    static const std::vector<TopicPlaylist> kPlaylists = {
+        {
+            {"thiếu nhi", "thieu nhi", "trẻ em", "tre em", "mầm non", "em bé", "con nít", "kids", "children"},
+            {"Con cò bé bé", "Chú voi con ở Bản Đôn", "Bắc kim thang", "Một con vịt", "Cháu lên ba",
+             "Ba thương con", "Cả nhà thương nhau", "Kìa con bướm vàng", "Bống bống bang bang",
+             "Bé khỏe bé ngoan", "Cháu yêu bà", "Rửa mặt như mèo", "Con heo đất", "Em đi mẫu giáo"}
+        },
+        {
+            {"ru ngủ", "ru ngu", "dễ ngủ", "de ngu", "ngủ ngon", "không lời", "khong loi", "piano", "chill", "lofi", "thư giãn", "thu gian", "sleep", "relax"},
+            {"Nhật ký của mẹ", "Giấc mơ trưa", "Nàng thơ", "Chưa bao giờ", "Bụi phấn",
+             "River Flows In You", "Kiss The Rain", "Mariage d'Amour", "Canon in D", "Gặp mẹ trong mơ"}
+        },
+        {
+            {"bolero", "nhạc vàng", "nhac vang", "trữ tình", "tru tinh", "sến"},
+            {"Sầu tím thiệp hồng", "Duyên phận", "Vùng lá me bay", "Đắp mộ cuộc tình",
+             "Thành phố buồn", "Phượng buồn", "Áo mới Cà Mau", "Về đâu mái tóc người thương",
+             "Hoa nở không màu", "Chuyện hẹn hò", "Cô hàng xóm"}
+        },
+        {
+            {"buồn", "buon", "tâm trạng", "tam trang", "thất tình", "cô đơn", "sad"},
+            {"Sau tất cả", "Hơn cả yêu", "Phía sau một cô gái", "Dưới những cơn mưa",
+             "Rời bỏ", "Bước qua nhau", "Có chàng trai viết lên cây", "Chạm khẽ tim anh một chút thôi"}
+        },
+        {
+            {"remix", "sôi động", "soi dong", "quẩy", "dance", "dj", "nhạc trẻ", "nhac tre", "vui", "hot", "trending", "pop"},
+            {"Cắt đôi nỗi sầu", "Bên trên tầng lầu", "See Tình", "Ngáo ngơ", "Bật tình yêu lên",
+             "Lạc trôi", "Sóng gió", "Nơi này có anh", "Hồng nhan", "Tái sinh", "Đừng làm trái tim anh đau"}
+        },
+        {
+            {"tết", "tet", "mùa xuân", "mua xuan", "năm mới"},
+            {"Ngày Tết quê em", "Tết bình an", "Chuyện cũ bỏ qua", "Đi để trở về",
+             "Đoản xuân ca", "Con bướm xuân", "Tết đong đầy", "Nụ cười xuân"}
+        },
+        {
+            {"noel", "giáng sinh", "giang sinh", "christmas"},
+            {"Jingle Bells", "Last Christmas", "We Wish You A Merry Christmas",
+             "All I Want For Christmas Is You", "Bài thánh ca buồn", "Hai mùa Noel"}
+        },
+        {
+            {"cách mạng", "cach mang", "nhạc đỏ", "nhac do", "yêu nước", "quê hương", "que huong"},
+            {"Đất nước trọn niềm vui", "Cô gái mở đường", "Trường Sơn Đông Trường Sơn Tây",
+             "Hò kéo pháo", "Bác đang cùng chúng cháu hành quân", "Một vòng Việt Nam"}
+        },
+        {
+            {"tiếng anh", "tieng anh", "us-uk", "us uk", "english", "âu mỹ", "au my"},
+            {"Shape of You", "Someone You Loved", "Perfect", "Faded",
+             "Despacito", "Yesterday Once More", "My Love", "Until You"}
+        }
+    };
+    return kPlaylists;
+}
+
+bool HasMatchingPlaylist(const std::string& query_norm) {
+    for (const auto& pl : GetTopicPlaylists()) {
+        if (ContainsAny(query_norm, pl.keywords)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::vector<std::string> GetCandidatesForTopic(const std::string& query_norm, const std::string& last_song) {
+    std::vector<std::string> candidates;
+    for (const auto& pl : GetTopicPlaylists()) {
+        if (ContainsAny(query_norm, pl.keywords)) {
+            for (const char* s : pl.songs) {
+                candidates.emplace_back(s);
+            }
+            break;
+        }
+    }
+    if (candidates.empty()) {
+        // Fallback pool tổng hợp khi người dùng nói "mở nhạc bất kỳ" / "ngẫu nhiên"
+        candidates = {
+            "Nơi này có anh", "See Tình", "Bên trên tầng lầu", "Sau tất cả",
+            "Con cò bé bé", "Duyên phận", "Cắt đôi nỗi sầu", "Một vòng Việt Nam", "Tái sinh"
+        };
+    }
+
+    // Fisher-Yates shuffle bằng esp_random()
+    for (size_t i = candidates.size(); i > 1; --i) {
+        size_t j = esp_random() % i;
+        std::swap(candidates[i - 1], candidates[j]);
+    }
+    // Đưa bài vừa phát trước đó xuống cuối để không phát lặp lại liên tiếp
+    if (!last_song.empty() && candidates.size() > 1) {
+        auto it = std::find(candidates.begin(), candidates.end(), last_song);
+        if (it != candidates.end() && it != candidates.end() - 1) {
+            std::iter_swap(it, candidates.end() - 1);
+        }
+    }
+    return candidates;
+}
+
+bool IsTopicRequest(const std::string& song_norm, const std::string& topic_norm) {
+    if (song_norm.empty()) {
+        return true;
+    }
+    if (!topic_norm.empty() && song_norm == topic_norm) {
+        return true;
+    }
+    std::string stripped = StripWrapperWords(song_norm);
+    if (stripped.empty()) {
+        return true;
+    }
+    for (const auto& pl : GetTopicPlaylists()) {
+        for (const char* kw : pl.keywords) {
+            if (stripped == kw) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+} // namespace
 
 void McpFeatureTools::RegisterMusicTools(Esp32Music* music) {
     if (!music) return;
@@ -92,29 +302,85 @@ void McpFeatureTools::RegisterMusicTools(Esp32Music* music) {
     auto& mcp = McpServer::GetInstance();
 
     mcp.AddTool("self.music.play_song",
-        "Play a specified song ONLINE. Đây là chế độ PHÁT NHẠC MẶC ĐỊNH.\n"
-        "Khi người dùng nói: 'phát nhạc', 'mở nhạc', 'phát bài hát', "
-        "'play music', 'play song', 'mở bài ...', AI phải ưu tiên dùng tool này.\n"
+        "Play a song ONLINE. Đây là chế độ PHÁT NHẠC MẶC ĐỊNH.\n"
+        "Khi người dùng nói: 'phát nhạc', 'mở nhạc', 'mở 1 bài nhạc thiếu nhi', 'mở nhạc buồn', "
+        "'mở nhạc bolero', 'mở nhạc remix', 'mở bài ...', 'play music', AI PHẢI gọi ngay tool này.\n"
         "\n"
-        "Chỉ dùng SD card nếu người dùng nói rõ: 'nhạc trong thẻ nhớ', "
-        "'nhạc offline', 'bài trong thẻ', 'SD card', 'chạy nhạc nội bộ', v.v.\n"
+        "QUY TẮC QUAN TRỌNG KHI NGƯỜI DÙNG YÊU CẦU THEO CHỦ ĐỀ / THỂ LOẠI:\n"
+        "- Nếu người dùng chỉ nêu chủ đề/thể loại/tâm trạng (ví dụ: 'nhạc thiếu nhi', 'nhạc buồn', "
+        "'nhạc ru ngủ', 'nhạc bolero', 'nhạc remix', 'nhạc Tết', hoặc 'mở đại 1 bài') mà KHÔNG nói tên bài cụ thể:\n"
+        "  TUYỆT ĐỐI KHÔNG hỏi lại tên bài hát! AI phải TỰ ĐỘNG chọn ngẫu nhiên 1 bài hát nổi tiếng phù hợp chủ đề đó "
+        "(chọn đa dạng mỗi lần một bài khác nhau) điền vào `song_name`, ĐỒNG THỜI truyền tên chủ đề vào `topic`.\n"
+        "- Nếu không chắc tên bài, AI có thể để `song_name` rỗng và chỉ điền `topic`, thiết bị sẽ tự chọn bài ngẫu nhiên theo chủ đề.\n"
+        "\n"
+        "Chỉ dùng SD card nếu người dùng nói rõ: 'nhạc trong thẻ nhớ', 'nhạc offline', 'SD card', v.v.\n"
         "\n"
         "Args:\n"
-        "  song_name: Tên bài hát (bắt buộc)\n"
+        "  song_name: Tên bài hát cụ thể (nếu người dùng yêu cầu theo chủ đề, AI tự chọn 1 bài hay đúng chủ đề đó hoặc để trống)\n"
         "  artist_name: Tên ca sĩ (tùy chọn)\n"
+        "  topic: Chủ đề/thể loại nhạc nếu có (ví dụ: 'nhạc thiếu nhi', 'nhạc buồn', 'bolero', 'remix', 'ru ngủ', 'ngẫu nhiên')\n"
         "Return:\n"
-        "  Phát bài hát online ngay lập tức.\n",
+        "  JSON kết quả gồm tên bài hát thực tế đã chọn để phát.\n",
         PropertyList({
-            Property("song_name", kPropertyTypeString),
-            Property("artist_name", kPropertyTypeString, "")
+            Property("song_name", kPropertyTypeString, ""),
+            Property("artist_name", kPropertyTypeString, ""),
+            Property("topic", kPropertyTypeString, "")
         }),
         [music](const PropertyList& properties) -> ReturnValue {
+            static std::string last_picked_song;
             auto song   = properties["song_name"].value<std::string>();
             auto artist = properties["artist_name"].value<std::string>();
-            if (!music->Download(song, artist)) {
-                return "{\"success\": false, \"message\": \"Failed to get music resource\"}";
+            auto topic  = properties["topic"].value<std::string>();
+
+            std::string song_norm  = ToLowerUtf8(song);
+            std::string topic_norm = ToLowerUtf8(topic);
+
+            bool played = false;
+            std::string chosen_query = song;
+
+            std::string combined_topic = !topic_norm.empty() ? topic_norm : song_norm;
+
+            // Nếu người dùng truyền tên bài cụ thể (không phải từ khóa chủ đề chung chung), thử tìm trực tiếp trước
+            if (!IsTopicRequest(song_norm, topic_norm)) {
+                played = music->Download(song, artist);
+            } else if (!artist.empty() && song.empty()) {
+                chosen_query = artist;
+                played = music->Download(artist, "");
+            } else if (!combined_topic.empty() && !HasMatchingPlaylist(combined_topic)) {
+                // Chủ đề lạ (vd: "nhạc Trịnh"): thử tìm trực tiếp trước khi fallback
+                chosen_query = !topic.empty() ? topic : song;
+                played = music->Download(chosen_query, artist);
             }
-            return "{\"success\": true, \"message\": \"Music started playing\"}";
+
+            // Nếu là yêu cầu theo chủ đề có sẵn hoặc tìm trực tiếp thất bại, tự động bốc ngẫu nhiên bài theo chủ đề (tối đa 3 lần thử)
+            if (!played) {
+                auto candidates = GetCandidatesForTopic(combined_topic, last_picked_song);
+                size_t max_tries = std::min<size_t>(3, candidates.size());
+                for (size_t i = 0; i < max_tries; ++i) {
+                    chosen_query = candidates[i];
+                    ESP_LOGI(TAG, "Smart topic play [%s] -> trying '%s'", combined_topic.c_str(), chosen_query.c_str());
+                    if (music->Download(chosen_query, "")) {
+                        played = true;
+                        last_picked_song = chosen_query;
+                        break;
+                    }
+                }
+            }
+
+            cJSON* res = cJSON_CreateObject();
+            cJSON_AddBoolToObject(res, "success", played);
+            if (played) {
+                std::string actual_title = music->GetTitle();
+                std::string actual_artist = music->GetArtist();
+                cJSON_AddStringToObject(res, "song", actual_title.empty() ? chosen_query.c_str() : actual_title.c_str());
+                if (!actual_artist.empty()) {
+                    cJSON_AddStringToObject(res, "artist", actual_artist.c_str());
+                }
+                cJSON_AddStringToObject(res, "message", "Music started playing");
+            } else {
+                cJSON_AddStringToObject(res, "message", "Failed to find or play music for this request");
+            }
+            return res;
         });
 
     mcp.AddTool("self.music.set_display_mode",

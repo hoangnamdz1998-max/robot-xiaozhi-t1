@@ -123,6 +123,7 @@ Hệ thống tích hợp sẵn một **Web Server cấu hình nội bộ** (ch�
 | *"Đảo chiều bánh trái"* | `self.robot.invert_left_motor` | Đảo chiều motor trái trong NVS |
 | *"Đảo chiều bánh phải"* | `self.robot.invert_right_motor` | Đảo chiều motor phải trong NVS |
 | *"Đổi màn hình ngang"* | `self.robot.set_screen_type` | Cấu hình xoay màn hình 160x128 |
+| *"Mở 1 bài nhạc thiếu nhi", "Mở nhạc buồn", "Mở nhạc remix"* | `self.music.play_song` | Tự chọn ngẫu nhiên & phát bài hát đúng chủ đề (không hỏi lại tên bài) |
 
 ---
 
