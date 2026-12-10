@@ -21,7 +21,7 @@ private:
         int inv_l = settings.GetInt("inv_l", 0);
         int inv_r = settings.GetInt("inv_r", 0);
         int swap_lr = settings.GetInt("swap_lr", 0);
-        int screen_type = settings.GetInt("screen_type", 0); // 0: ST7735 Dọc, 1: ST7735 Ngang, 2: OLED 0.96, 3: OLED 1.3
+        int screen_type = settings.GetInt("screen_type", 1); // 0: OLED 0.96, 1: OLED 1.3 (Mặc định), 2: ST7735 Dọc, 3: ST7735 Ngang, 4: OLED 1.3 SH1106
         int inv_color = settings.GetInt("inv_color", 0);
         int wake_thresh = settings.GetInt("wake_thresh", 55); // 45: Rất nhạy, 55: Nhạy cao (Mặc định), 65: Cân bằng, 75: Ít nhầm
         int mic_gain = settings.GetInt("mic_gain", 100);      // 75..160 (%)
@@ -55,10 +55,11 @@ private:
             "<h3>📺 Tùy Chỉnh Màn Hình Hiển Thị</h3>"
             "<div class='row'><label>Loại màn hình:</label>"
             "<select name='screen_type'>"
-            "<option value='0' %s>TFT ST7735 1.8\" (Dọc 128x160 - Mặc định)</option>"
-            "<option value='1' %s>TFT ST7735 1.8\" (Ngang 160x128)</option>"
-            "<option value='2' %s>OLED 0.96\" SSD1306 (I2C)</option>"
-            "<option value='3' %s>OLED 1.3\" SH1106 (I2C)</option>"
+            "<option value='0' %s>OLED 0.96\" SSD1306 (I2C)</option>"
+            "<option value='1' %s>OLED 1.3\" (I2C - Mặc định)</option>"
+            "<option value='2' %s>TFT ST7735 1.8\" (Dọc 128x160)</option>"
+            "<option value='3' %s>TFT ST7735 1.8\" (Ngang 160x128)</option>"
+            "<option value='4' %s>OLED 1.3\" SH1106 (Nếu bị lệch viền)</option>"
             "</select></div>"
             "<div class='row'><label>Đảo màu TFT (Invert Color)</label><input type='checkbox' name='inv_color' value='1' %s></div>"
             "<h3>🎙️ Tối Ưu Gọi \"Hi Lily\" &amp; Micro</h3>"
@@ -93,6 +94,7 @@ private:
             screen_type == 1 ? "selected" : "",
             screen_type == 2 ? "selected" : "",
             screen_type == 3 ? "selected" : "",
+            screen_type == 4 ? "selected" : "",
             inv_color ? "checked" : "",
             wake_thresh <= 48 ? "selected" : "",
             (wake_thresh > 48 && wake_thresh <= 60) ? "selected" : "",
@@ -121,7 +123,7 @@ private:
         bool inv_r = (strstr(buf, "inv_r=1") != nullptr);
         bool swap_lr = (strstr(buf, "swap_lr=1") != nullptr);
         bool inv_color = (strstr(buf, "inv_color=1") != nullptr);
-        int screen_type = 0;
+        int screen_type = 1;
         char *p_screen = strstr(buf, "screen_type=");
         if (p_screen) {
             screen_type = atoi(p_screen + 12);

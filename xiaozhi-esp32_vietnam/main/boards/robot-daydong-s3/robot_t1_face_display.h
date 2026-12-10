@@ -438,15 +438,15 @@ private:
         lv_anim_del(this, nullptr);
     }
 
-    int eye_w_ = 20;
-    int eye_h_ = 24;
-    int eye_dist_ = 40;
-    int hl_size_ = 5;
-    int mouth_w_ = 7;
-    int mouth_h_ = 6;
-    int blush_h_ = 4;
+    int eye_w_ = 18;
+    int eye_h_ = 22;
+    int eye_dist_ = 38;
+    int hl_size_ = 4;
+    int mouth_w_ = 6;
+    int mouth_h_ = 5;
+    int blush_h_ = 3;
     int blush_gap_ = 3;
-    int glance_dist_ = 7;
+    int glance_dist_ = 6;
 
     void UpdateEyePositions(int dx, int dy) {
         if (!eye_left_ || !eye_right_) return;
@@ -549,92 +549,124 @@ private:
     void SetupTankOledFaceUI() {
         DisplayLockGuard lock(this);
 
+        // Trong OledDisplay (LV_COLOR_FORMAT_I1 + esp_lvgl_port):
+        // lv_color_black() = BẬT pixel (SÁNG), lv_color_white() = TẮT pixel (TỐI).
+        const lv_color_t oled_on = lv_color_black();
+        const lv_color_t oled_off = lv_color_white();
+
         if (emotion_label_) lv_obj_add_flag(emotion_label_, LV_OBJ_FLAG_HIDDEN);
+        if (content_left_) lv_obj_add_flag(content_left_, LV_OBJ_FLAG_HIDDEN);
+
+        // Đưa khung chữ hội thoại xuống dải dưới cùng (cao 13px) để không che mắt
+        if (content_right_ && chat_message_label_) {
+            lv_obj_add_flag(content_right_, LV_OBJ_FLAG_IGNORE_LAYOUT);
+            lv_obj_set_size(content_right_, width_, 13);
+            lv_obj_align(content_right_, LV_ALIGN_BOTTOM_MID, 0, 0);
+            lv_obj_set_style_bg_opa(content_right_, LV_OPA_TRANSP, 0);
+            lv_obj_set_style_pad_all(content_right_, 0, 0);
+            lv_obj_set_width(chat_message_label_, width_ - 4);
+            lv_obj_set_style_pad_top(chat_message_label_, 0, 0);
+            lv_obj_set_style_text_align(chat_message_label_, LV_TEXT_ALIGN_CENTER, 0);
+        }
 
         face_box_ = lv_obj_create(content_);
-        lv_obj_set_size(face_box_, 128, 48);
+        lv_obj_add_flag(face_box_, LV_OBJ_FLAG_IGNORE_LAYOUT);
+        lv_obj_clear_flag(face_box_, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scrollbar_mode(face_box_, LV_SCROLLBAR_MODE_OFF);
+        lv_obj_set_size(face_box_, width_, 36);
         lv_obj_set_style_bg_opa(face_box_, LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_width(face_box_, 0, 0);
         lv_obj_set_style_pad_all(face_box_, 0, 0);
-        lv_obj_align(face_box_, LV_ALIGN_CENTER, 0, 0);
+        lv_obj_align(face_box_, LV_ALIGN_TOP_MID, 0, 0);
 
         eye_left_ = lv_obj_create(face_box_);
+        lv_obj_clear_flag(eye_left_, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_set_size(eye_left_, eye_w_, eye_h_);
-        lv_obj_set_style_bg_color(eye_left_, lv_color_white(), 0);
+        lv_obj_set_style_bg_color(eye_left_, oled_on, 0);
         lv_obj_set_style_bg_opa(eye_left_, LV_OPA_COVER, 0);
         lv_obj_set_style_radius(eye_left_, eye_w_ / 2, 0);
         lv_obj_set_style_border_width(eye_left_, 0, 0);
+        lv_obj_set_style_pad_all(eye_left_, 0, 0);
         lv_obj_align(eye_left_, LV_ALIGN_CENTER, -eye_dist_ / 2, -3);
 
         highlight_left_ = lv_obj_create(eye_left_);
+        lv_obj_clear_flag(highlight_left_, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_set_size(highlight_left_, hl_size_, hl_size_);
-        lv_obj_set_style_bg_color(highlight_left_, lv_color_black(), 0);
+        lv_obj_set_style_bg_color(highlight_left_, oled_off, 0);
         lv_obj_set_style_bg_opa(highlight_left_, LV_OPA_COVER, 0);
         lv_obj_set_style_radius(highlight_left_, LV_RADIUS_CIRCLE, 0);
         lv_obj_set_style_border_width(highlight_left_, 0, 0);
         lv_obj_align(highlight_left_, LV_ALIGN_TOP_RIGHT, -1, 1);
 
         eye_right_ = lv_obj_create(face_box_);
+        lv_obj_clear_flag(eye_right_, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_set_size(eye_right_, eye_w_, eye_h_);
-        lv_obj_set_style_bg_color(eye_right_, lv_color_white(), 0);
+        lv_obj_set_style_bg_color(eye_right_, oled_on, 0);
         lv_obj_set_style_bg_opa(eye_right_, LV_OPA_COVER, 0);
         lv_obj_set_style_radius(eye_right_, eye_w_ / 2, 0);
         lv_obj_set_style_border_width(eye_right_, 0, 0);
+        lv_obj_set_style_pad_all(eye_right_, 0, 0);
         lv_obj_align(eye_right_, LV_ALIGN_CENTER, eye_dist_ / 2, -3);
 
         highlight_right_ = lv_obj_create(eye_right_);
+        lv_obj_clear_flag(highlight_right_, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_set_size(highlight_right_, hl_size_, hl_size_);
-        lv_obj_set_style_bg_color(highlight_right_, lv_color_black(), 0);
+        lv_obj_set_style_bg_color(highlight_right_, oled_off, 0);
         lv_obj_set_style_bg_opa(highlight_right_, LV_OPA_COVER, 0);
         lv_obj_set_style_radius(highlight_right_, LV_RADIUS_CIRCLE, 0);
         lv_obj_set_style_border_width(highlight_right_, 0, 0);
         lv_obj_align(highlight_right_, LV_ALIGN_TOP_RIGHT, -1, 1);
 
         blush_left_ = lv_obj_create(face_box_);
+        lv_obj_clear_flag(blush_left_, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_set_size(blush_left_, blush_gap_ * 2 + 2, blush_h_);
         lv_obj_set_style_bg_opa(blush_left_, LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_width(blush_left_, 0, 0);
         lv_obj_set_style_pad_all(blush_left_, 0, 0);
-        lv_obj_align(blush_left_, LV_ALIGN_CENTER, -eye_dist_ / 2, eye_h_ / 2 + 3);
+        lv_obj_align(blush_left_, LV_ALIGN_CENTER, -eye_dist_ / 2, eye_h_ / 2 + 2);
 
         for (int i = 0; i < 3; i++) {
             lv_obj_t* dash = lv_obj_create(blush_left_);
             lv_obj_set_size(dash, 1, blush_h_);
-            lv_obj_set_style_bg_color(dash, lv_color_white(), 0);
+            lv_obj_set_style_bg_color(dash, oled_on, 0);
+            lv_obj_set_style_bg_opa(dash, LV_OPA_COVER, 0);
             lv_obj_set_style_radius(dash, 0, 0);
             lv_obj_set_style_border_width(dash, 0, 0);
             lv_obj_set_pos(dash, i * blush_gap_, 0);
         }
 
         blush_right_ = lv_obj_create(face_box_);
+        lv_obj_clear_flag(blush_right_, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_set_size(blush_right_, blush_gap_ * 2 + 2, blush_h_);
         lv_obj_set_style_bg_opa(blush_right_, LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_width(blush_right_, 0, 0);
         lv_obj_set_style_pad_all(blush_right_, 0, 0);
-        lv_obj_align(blush_right_, LV_ALIGN_CENTER, eye_dist_ / 2, eye_h_ / 2 + 3);
+        lv_obj_align(blush_right_, LV_ALIGN_CENTER, eye_dist_ / 2, eye_h_ / 2 + 2);
 
         for (int i = 0; i < 3; i++) {
             lv_obj_t* dash = lv_obj_create(blush_right_);
             lv_obj_set_size(dash, 1, blush_h_);
-            lv_obj_set_style_bg_color(dash, lv_color_white(), 0);
+            lv_obj_set_style_bg_color(dash, oled_on, 0);
+            lv_obj_set_style_bg_opa(dash, LV_OPA_COVER, 0);
             lv_obj_set_style_radius(dash, 0, 0);
             lv_obj_set_style_border_width(dash, 0, 0);
             lv_obj_set_pos(dash, i * blush_gap_, 0);
         }
 
         mouth_box_ = lv_obj_create(face_box_);
+        lv_obj_clear_flag(mouth_box_, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_set_size(mouth_box_, mouth_w_ * 2 + 2, mouth_h_);
         lv_obj_set_style_bg_opa(mouth_box_, LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_width(mouth_box_, 0, 0);
         lv_obj_set_style_pad_all(mouth_box_, 0, 0);
-        lv_obj_align(mouth_box_, LV_ALIGN_CENTER, 0, eye_h_ / 2 + 3);
+        lv_obj_align(mouth_box_, LV_ALIGN_CENTER, 0, eye_h_ / 2 + 2);
 
         mouth_left_ = lv_arc_create(mouth_box_);
         lv_obj_set_size(mouth_left_, mouth_w_, mouth_h_);
         lv_arc_set_angles(mouth_left_, 0, 180);
         lv_arc_set_bg_angles(mouth_left_, 0, 180);
-        lv_obj_set_style_arc_color(mouth_left_, lv_color_white(), LV_PART_INDICATOR);
-        lv_obj_set_style_arc_color(mouth_left_, lv_color_white(), LV_PART_MAIN);
+        lv_obj_set_style_arc_color(mouth_left_, oled_on, LV_PART_INDICATOR);
+        lv_obj_set_style_arc_color(mouth_left_, oled_on, LV_PART_MAIN);
         lv_obj_set_style_arc_width(mouth_left_, 1, LV_PART_INDICATOR);
         lv_obj_set_style_arc_width(mouth_left_, 1, LV_PART_MAIN);
         lv_obj_remove_style(mouth_left_, NULL, LV_PART_KNOB);
@@ -644,8 +676,8 @@ private:
         lv_obj_set_size(mouth_right_, mouth_w_, mouth_h_);
         lv_arc_set_angles(mouth_right_, 0, 180);
         lv_arc_set_bg_angles(mouth_right_, 0, 180);
-        lv_obj_set_style_arc_color(mouth_right_, lv_color_white(), LV_PART_INDICATOR);
-        lv_obj_set_style_arc_color(mouth_right_, lv_color_white(), LV_PART_MAIN);
+        lv_obj_set_style_arc_color(mouth_right_, oled_on, LV_PART_INDICATOR);
+        lv_obj_set_style_arc_color(mouth_right_, oled_on, LV_PART_MAIN);
         lv_obj_set_style_arc_width(mouth_right_, 1, LV_PART_INDICATOR);
         lv_obj_set_style_arc_width(mouth_right_, 1, LV_PART_MAIN);
         lv_obj_remove_style(mouth_right_, NULL, LV_PART_KNOB);
@@ -690,27 +722,41 @@ public:
         CancelEyeAnimations();
         UpdateEyePositions(0, 0);
 
-        if (current_emotion_ == "happy" || current_emotion_ == "laughing") {
+        if (current_emotion_ == "happy" || current_emotion_ == "laughing" || current_emotion_ == "funny" || current_emotion_ == "loving") {
             lv_obj_set_height(eye_left_, 4);
             lv_obj_set_height(eye_right_, 4);
             lv_obj_add_flag(highlight_left_, LV_OBJ_FLAG_HIDDEN);
             lv_obj_add_flag(highlight_right_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(blush_left_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(blush_right_, LV_OBJ_FLAG_HIDDEN);
+            lv_arc_set_angles(mouth_left_, 0, 180);
+            lv_arc_set_angles(mouth_right_, 0, 180);
         } else if (current_emotion_ == "sad" || current_emotion_ == "crying") {
             lv_obj_set_height(eye_left_, eye_h_ * 0.7);
             lv_obj_set_height(eye_right_, eye_h_ * 0.7);
+            lv_obj_remove_flag(highlight_left_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(highlight_right_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(blush_left_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(blush_right_, LV_OBJ_FLAG_HIDDEN);
             lv_arc_set_angles(mouth_left_, 180, 360);
             lv_arc_set_angles(mouth_right_, 180, 360);
         } else if (current_emotion_ == "sleepy") {
-            lv_obj_set_height(eye_left_, 1);
-            lv_obj_set_height(eye_right_, 1);
+            lv_obj_set_height(eye_left_, 2);
+            lv_obj_set_height(eye_right_, 2);
             lv_obj_add_flag(highlight_left_, LV_OBJ_FLAG_HIDDEN);
             lv_obj_add_flag(highlight_right_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(blush_left_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(blush_right_, LV_OBJ_FLAG_HIDDEN);
+            lv_arc_set_angles(mouth_left_, 0, 180);
+            lv_arc_set_angles(mouth_right_, 0, 180);
         } else {
-            // Mặc định
+            // Mặc định & relaxed
             lv_obj_set_height(eye_left_, eye_h_);
             lv_obj_set_height(eye_right_, eye_h_);
             lv_obj_remove_flag(highlight_left_, LV_OBJ_FLAG_HIDDEN);
             lv_obj_remove_flag(highlight_right_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(blush_left_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(blush_right_, LV_OBJ_FLAG_HIDDEN);
             lv_arc_set_angles(mouth_left_, 0, 180);
             lv_arc_set_angles(mouth_right_, 0, 180);
         }

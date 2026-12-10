@@ -23,6 +23,7 @@
 #include <esp_lcd_panel_io.h>
 #include <esp_lcd_panel_ops.h>
 #include <esp_lcd_panel_vendor.h>
+#include <esp_lcd_panel_sh1106.h>
 
 #define TAG "ROBOT_DAYDONG_S3"
 
@@ -37,7 +38,7 @@ private:
     PowerSaveTimer* power_save_timer_ = nullptr;
     esp_lcd_panel_io_handle_t panel_io_ = nullptr;
     esp_lcd_panel_handle_t panel_ = nullptr;
-    int screen_type_ = 0; // 0: ST7735 Dọc (128x160), 1: ST7735 Ngang (160x128), 2: OLED 0.96", 3: OLED 1.3"
+    int screen_type_ = 1; // 0: OLED 0.96", 1: OLED 1.3" (Mặc định), 2: ST7735 Dọc, 3: ST7735 Ngang, 4: OLED 1.3" SH1106
 
     void InitializeSpi() {
         spi_bus_config_t buscfg = {};
@@ -122,9 +123,10 @@ private:
         ESP_ERROR_CHECK(i2c_new_master_bus(&bus_config, &display_i2c_bus_));
     }
 
-    void InitializeOledDisplay(bool is_sh1106) {
+    void InitializeOledDisplay(bool is_13in, bool use_sh1106_driver = false) {
         InitializeDisplayI2c();
-        ESP_LOGI(TAG, "Initializing OLED Display (%s)", is_sh1106 ? "1.3 inch SH1106" : "0.96 inch SSD1306");
+        ESP_LOGI(TAG, "Initializing OLED Display (%s, sh1106_drv=%d)",
+                 is_13in ? "1.3 inch" : "0.96 inch", (int)use_sh1106_driver);
 
         esp_lcd_panel_io_i2c_config_t io_config = {
             .dev_addr = 0x3C,
@@ -152,7 +154,11 @@ private:
         };
         panel_config.vendor_config = &ssd1306_config;
 
-        ESP_ERROR_CHECK(esp_lcd_new_panel_ssd1306(panel_io_, &panel_config, &panel_));
+        if (use_sh1106_driver) {
+            ESP_ERROR_CHECK(esp_lcd_new_panel_sh1106(panel_io_, &panel_config, &panel_));
+        } else {
+            ESP_ERROR_CHECK(esp_lcd_new_panel_ssd1306(panel_io_, &panel_config, &panel_));
+        }
         ESP_ERROR_CHECK(esp_lcd_panel_reset(panel_));
 
         if (esp_lcd_panel_init(panel_) != ESP_OK) {
@@ -239,23 +245,26 @@ private:
         });
 
         // Lệnh giọng nói đổi cấu hình màn hình
-        mcp.AddTool("self.robot.set_screen_type", "Chuyển đổi loại màn hình (st7735, st7735_landscape, oled096, oled13)", PropertyList({
+        mcp.AddTool("self.robot.set_screen_type", "Chuyển đổi loại màn hình (oled13, oled096, sh1106, st7735, st7735_landscape)", PropertyList({
             Property("type", kPropertyTypeString)
         }), [](const PropertyList& properties) -> ReturnValue {
             std::string type = properties["type"].value<std::string>();
             Settings settings("robot_cfg", true);
-            if (type.find("land") != std::string::npos || type.find("ngang") != std::string::npos) {
-                settings.SetInt("screen_type", 1);
-                return "Đã đổi cấu hình sang màn hình ST7735 nằm ngang (160x128). Khởi động lại để áp dụng.";
-            } else if (type.find("0.96") != std::string::npos || type.find("oled") != std::string::npos) {
-                settings.SetInt("screen_type", 2);
-                return "Đã đổi cấu hình sang màn hình OLED 0.96 inch. Khởi động lại để áp dụng.";
-            } else if (type.find("1.3") != std::string::npos) {
+            if (type.find("sh1106") != std::string::npos) {
+                settings.SetInt("screen_type", 4);
+                return "Đã đổi cấu hình sang màn hình OLED 1.3 inch (SH1106). Khởi động lại để áp dụng.";
+            } else if (type.find("land") != std::string::npos || type.find("ngang") != std::string::npos) {
                 settings.SetInt("screen_type", 3);
-                return "Đã đổi cấu hình sang màn hình OLED 1.3 inch. Khởi động lại để áp dụng.";
-            } else {
-                settings.SetInt("screen_type", 0);
+                return "Đã đổi cấu hình sang màn hình ST7735 nằm ngang (160x128). Khởi động lại để áp dụng.";
+            } else if (type.find("st7735") != std::string::npos || type.find("tft") != std::string::npos || type.find("1.8") != std::string::npos) {
+                settings.SetInt("screen_type", 2);
                 return "Đã đổi cấu hình sang màn hình màu TFT ST7735 1.8 inch (128x160). Khởi động lại để áp dụng.";
+            } else if (type.find("0.96") != std::string::npos) {
+                settings.SetInt("screen_type", 0);
+                return "Đã đổi cấu hình sang màn hình OLED 0.96 inch. Khởi động lại để áp dụng.";
+            } else {
+                settings.SetInt("screen_type", 1);
+                return "Đã đổi cấu hình sang màn hình OLED 1.3 inch (Mặc định). Khởi động lại để áp dụng.";
             }
         });
 
@@ -284,16 +293,18 @@ private:
 public:
     RobotDaydongS3Board() : boot_button_(BOOT_BUTTON_GPIO) {
         Settings settings("robot_cfg", false);
-        screen_type_ = settings.GetInt("screen_type", 0);
+        screen_type_ = settings.GetInt("screen_type", 1); // Mặc định OLED 1.3" như cũ
 
-        if (screen_type_ == 0) {
-            InitializeSt7735Display(false); // ST7735 Dọc 128x160 (Mặc định)
-        } else if (screen_type_ == 1) {
-            InitializeSt7735Display(true);  // ST7735 Ngang 160x128
+        if (screen_type_ == 2) {
+            InitializeSt7735Display(false); // ST7735 Dọc 128x160
         } else if (screen_type_ == 3) {
-            InitializeOledDisplay(true);    // OLED 1.3" SH1106
+            InitializeSt7735Display(true);  // ST7735 Ngang 160x128
+        } else if (screen_type_ == 4) {
+            InitializeOledDisplay(true, true);   // OLED 1.3" SH1106 driver
+        } else if (screen_type_ == 0) {
+            InitializeOledDisplay(false, false); // OLED 0.96" SSD1306
         } else {
-            InitializeOledDisplay(false);   // OLED 0.96" SSD1306
+            InitializeOledDisplay(true, false);  // OLED 1.3" mặc định (giống bản gốc)
         }
 
         InitializeButtons();
