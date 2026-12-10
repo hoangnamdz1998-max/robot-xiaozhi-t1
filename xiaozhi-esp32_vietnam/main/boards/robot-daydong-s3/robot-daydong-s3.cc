@@ -213,9 +213,8 @@ private:
             MOTOR_RIGHT_IN3_PIN, MOTOR_RIGHT_IN4_PIN
         );
 
-        // Khởi tạo Web Server cấu hình động cơ & màn hình
+        // Khởi tạo Web Server cấu hình ở StartNetwork() sau khi lwIP/Wi-Fi đã khởi tạo
         config_server_ = new RobotConfigServer(motor_controller_);
-        config_server_->Start(8080);
 
         // Đèn LED mắt
         gpio_config_t led_cfg = {
@@ -300,6 +299,13 @@ public:
         InitializeButtons();
         InitializeTools();
         InitializePowerSaveTimer();
+    }
+
+    virtual void StartNetwork() override {
+        WifiBoard::StartNetwork();
+        if (config_server_ && !wifi_config_mode_) {
+            config_server_->Start(8080);
+        }
     }
 
     virtual void SetPowerSaveMode(bool enabled) override {
