@@ -7,7 +7,7 @@
 #include <esp_lcd_panel_ops.h>
 
 class OledDisplay : public LvglDisplay {
-private:
+protected:
     esp_lcd_panel_io_handle_t panel_io_ = nullptr;
     esp_lcd_panel_handle_t panel_ = nullptr;
 
@@ -20,6 +20,7 @@ private:
     lv_obj_t *emotion_label_ = nullptr;
     lv_obj_t* chat_message_label_ = nullptr;
 
+private:
     // Media overlay state (true = content hidden for spectrum/QR canvas)
     bool media_overlay_active_ = false;
 

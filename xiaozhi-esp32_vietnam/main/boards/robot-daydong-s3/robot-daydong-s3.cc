@@ -329,7 +329,7 @@ public:
         if (!gain_initialized) {
             gain_initialized = true;
             Settings settings("robot_cfg", false);
-            int mic_gain = std::clamp(settings.GetInt("mic_gain", 100), 50, 250);
+            int mic_gain = std::clamp<int>(settings.GetInt("mic_gain", 100), 50, 250);
             audio_codec.SetInputGain(mic_gain / 100.0f);
         }
         return &audio_codec;

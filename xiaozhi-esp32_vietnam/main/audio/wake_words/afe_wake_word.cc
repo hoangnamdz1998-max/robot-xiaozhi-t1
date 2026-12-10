@@ -114,7 +114,7 @@ bool AfeWakeWord::Initialize(AudioCodec* codec, srmodel_list_t* models_list) {
 
     // Apply configurable WakeNet sensitivity threshold from NVS (smaller = more sensitive)
     Settings settings("robot_cfg", false);
-    int wake_thresh_pct = std::clamp(settings.GetInt("wake_thresh", 55), 40, 90);
+    int wake_thresh_pct = std::clamp<int>(settings.GetInt("wake_thresh", 55), 40, 90);
     SetThreshold(wake_thresh_pct / 100.0f);
 
     xTaskCreate([](void* arg) {

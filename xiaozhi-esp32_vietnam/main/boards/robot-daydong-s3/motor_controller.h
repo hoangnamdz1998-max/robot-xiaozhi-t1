@@ -99,6 +99,30 @@ public:
         ESP_LOGI(MOTOR_TAG, "Motors turn right");
     }
 
+    void MoveForward(int duration_ms) {
+        Forward();
+        vTaskDelay(pdMS_TO_TICKS(duration_ms));
+        Stop();
+    }
+
+    void MoveBackward(int duration_ms) {
+        Backward();
+        vTaskDelay(pdMS_TO_TICKS(duration_ms));
+        Stop();
+    }
+
+    void TurnLeft(int duration_ms) {
+        TurnLeft();
+        vTaskDelay(pdMS_TO_TICKS(duration_ms));
+        Stop();
+    }
+
+    void TurnRight(int duration_ms) {
+        TurnRight();
+        vTaskDelay(pdMS_TO_TICKS(duration_ms));
+        Stop();
+    }
+
     void Dance() {
         ESP_LOGI(MOTOR_TAG, "Robot dancing...");
         for (int i = 0; i < 2; i++) {
@@ -115,45 +139,33 @@ public:
 
         // 1. Tiến tới
         mcp.AddTool("self.robot.move_forward", "Điều khiển robot xe di chuyển tiến về phía trước", PropertyList({
-            Property("duration_ms", kPropertyTypeInteger, 500, 5000)
+            Property("duration_ms", kPropertyTypeInteger, 1500, 500, 5000)
         }), [this](const PropertyList& properties) -> ReturnValue {
-            int duration = properties.count("duration_ms") ? properties["duration_ms"].value<int>() : 1500;
-            Forward();
-            vTaskDelay(pdMS_TO_TICKS(duration));
-            Stop();
+            MoveForward(properties["duration_ms"].value<int>());
             return true;
         });
 
         // 2. Lùi lại
         mcp.AddTool("self.robot.move_backward", "Điều khiển robot xe di chuyển lùi lại phía sau", PropertyList({
-            Property("duration_ms", kPropertyTypeInteger, 500, 5000)
+            Property("duration_ms", kPropertyTypeInteger, 1500, 500, 5000)
         }), [this](const PropertyList& properties) -> ReturnValue {
-            int duration = properties.count("duration_ms") ? properties["duration_ms"].value<int>() : 1500;
-            Backward();
-            vTaskDelay(pdMS_TO_TICKS(duration));
-            Stop();
+            MoveBackward(properties["duration_ms"].value<int>());
             return true;
         });
 
         // 3. Rẽ trái
         mcp.AddTool("self.robot.turn_left", "Điều khiển robot xe rẽ sang bên trái", PropertyList({
-            Property("duration_ms", kPropertyTypeInteger, 200, 3000)
+            Property("duration_ms", kPropertyTypeInteger, 600, 200, 3000)
         }), [this](const PropertyList& properties) -> ReturnValue {
-            int duration = properties.count("duration_ms") ? properties["duration_ms"].value<int>() : 600;
-            TurnLeft();
-            vTaskDelay(pdMS_TO_TICKS(duration));
-            Stop();
+            TurnLeft(properties["duration_ms"].value<int>());
             return true;
         });
 
         // 4. Rẽ phải
         mcp.AddTool("self.robot.turn_right", "Điều khiển robot xe rẽ sang bên phải", PropertyList({
-            Property("duration_ms", kPropertyTypeInteger, 200, 3000)
+            Property("duration_ms", kPropertyTypeInteger, 600, 200, 3000)
         }), [this](const PropertyList& properties) -> ReturnValue {
-            int duration = properties.count("duration_ms") ? properties["duration_ms"].value<int>() : 600;
-            TurnRight();
-            vTaskDelay(pdMS_TO_TICKS(duration));
-            Stop();
+            TurnRight(properties["duration_ms"].value<int>());
             return true;
         });
 
