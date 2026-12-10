@@ -63,6 +63,11 @@ file(GLOB BOARD_COMMON_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/boards/common/*.cc)
 list(APPEND SOURCES ${BOARD_COMMON_SOURCES})
 list(APPEND INCLUDE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/boards/common)
 
+# Add local Robot T1 Wi-Fi configuration portal & station helpers
+file(GLOB WIFI_CONNECT_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/wifi_connect/*.cc)
+list(APPEND SOURCES ${WIFI_CONNECT_SOURCES})
+list(APPEND INCLUDE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/wifi_connect/include)
+
 idf_build_get_property(build_components BUILD_COMPONENTS)
 # Function to find component dynamically by pattern
 function(find_component_by_pattern PATTERN COMPONENT_VAR PATH_VAR)
@@ -754,6 +759,7 @@ endif()
 
 idf_component_register(SRCS ${SOURCES}
                     EMBED_FILES ${LANG_SOUNDS} ${COMMON_SOUNDS} ${WEB_BROWERS}
+                    EMBED_TXTFILES "wifi_connect/assets/wifi_configuration.html" "wifi_connect/assets/wifi_configuration_done.html"
                     INCLUDE_DIRS ${INCLUDE_DIRS}
                     WHOLE_ARCHIVE
                     )

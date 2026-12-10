@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <wifi_station.h>
+#include <wifi_configuration_ap.h>
 #include <esp_log.h>
 #include <driver/spi_master.h>
 #include <driver/i2c_master.h>
@@ -236,6 +237,16 @@ private:
 
         // Khởi tạo Web Server cấu hình ở StartNetwork() sau khi lwIP/Wi-Fi đã khởi tạo
         config_server_ = new RobotConfigServer(motor_controller_);
+
+        // Gắn điều khiển chạy thử motor cho giao diện AP 192.168.4.1
+        WifiConfigurationAp::GetInstance().SetMotorTestCallback([this](const std::string& cmd) {
+            if (!motor_controller_) return;
+            if (cmd == "fw") motor_controller_->MoveForward(1000);
+            else if (cmd == "bw") motor_controller_->MoveBackward(1000);
+            else if (cmd == "left") motor_controller_->TurnLeft(500);
+            else if (cmd == "right") motor_controller_->TurnRight(500);
+            else if (cmd == "stop") motor_controller_->Stop();
+        });
 
         // Đèn LED mắt
         gpio_config_t led_cfg = {
