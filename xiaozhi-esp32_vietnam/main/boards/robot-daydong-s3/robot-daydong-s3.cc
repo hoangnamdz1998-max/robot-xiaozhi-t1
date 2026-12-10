@@ -210,6 +210,21 @@ private:
             }
             app.ToggleChatState();
         });
+
+        // Giữ nút BOOT (~1.5s) hoặc bấm 3 lần liên tiếp bất cứ lúc nào để vào chế độ phát Wi-Fi cấu hình
+        boot_button_.OnLongPress([this]() {
+            ESP_LOGI(TAG, "BOOT long press: entering WiFi config mode");
+            Application::GetInstance().Schedule([this]() {
+                ResetWifiConfiguration();
+            });
+        });
+
+        boot_button_.OnMultipleClick([this]() {
+            ESP_LOGI(TAG, "BOOT triple click: entering WiFi config mode");
+            Application::GetInstance().Schedule([this]() {
+                ResetWifiConfiguration();
+            });
+        }, 3);
     }
 
     void InitializeTools() {
