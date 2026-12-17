@@ -1,0 +1,14 @@
+{
+  "versions": [
+    {
+      "version": "1.6.8",
+      "url": "https://github.com/TEN_CUA_BAN/TEN_REPO/releases/download/v1.6.8/xiaozhi.bin",
+      "notes": "Mo ta tinh nang moi o day"
+    },
+    {
+      "version": "1.6.7",
+      "url": "https://github.com/TEN_CUA_BAN/TEN_REPO/releases/download/v1.6.7/xiaozhi.bin",
+      "notes": "Chon bai hat ngau nhien + Web OTA kiem tra va chon phien ban"
+    }
+  ]
+}
