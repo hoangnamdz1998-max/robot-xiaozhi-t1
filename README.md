@@ -1,9 +1,25 @@
 # HƯỚNG DẪN DỰ ÁN ROBOT XIAOZHI T1 (ESP32-S3 N16R8)
 
-Dự án này tích hợp trợ lý ảo AI **Xiaozhi (Tiểu Trí)** vào mô hình **Robot Xiaozhi T1** dùng vi điều khiển **ESP32-S3 (N16R8)**, điều khiển 2 động cơ qua mạch cầu H **DRV8833**, hiển thị biểu cảm màu động qua **MÀN HÌNH MÀU TFT 1.8 INCH (128x160) CHIP ST7735**, thu âm bằng **INMP441**, phát âm bằng **MAX98357A**, và đã tối ưu toàn bộ chân ngoại vi (loại bỏ MicroSD để dành chân SPI cho màn hình màu).
-
 Repository GitHub chính thức của bạn:
 👉 **https://github.com/hoangnamdz1998-max/robot-xiaozhi-t1**
+
+---
+
+## PHIÊN BẢN CHÍNH THỨC HIỆN TẠI: v1.6.23 (`xiaozhi-esp32/main/boards/bread-compact-wifi`)
+
+Đây là mã nguồn thực tế đã build ra firmware **Robot T1 v1.6.23** (`firmware_bin/robot_t1_merged.bin`, `robot_t1_xiaozhi.bin`) và cầu nối Bluetooth (`esp32_bt_bridge/`):
+* **Màn hình OLED 4 chân (`I2C_NUM_0`, 128x64 SH1106):** `SDA = GPIO 41`, `SCL = GPIO 42`
+* **Động cơ DRV8833:** Bánh trái `IN1 = GPIO 2`, `IN2 = GPIO 1` | Bánh phải `IN3 = GPIO 21`, `IN4 = GPIO 8`
+* **Cảm biến khoảng cách VL53L0X (`I2C_NUM_1`):** `SDA = GPIO 40`, `SCL = GPIO 39`
+* **Âm thanh I2S:** Mic INMP441 (`WS=4, SCK=5, DIN=6`), Loa MAX98357A (`DOUT=7, BCLK=15, LRCK=16`), BT Audio (`DOUT=18`)
+* **UART1 sang ESP32 Bluetooth Bridge (`115200`):** `TX = GPIO 43` (-> `RX2=16`), `RX = GPIO 44` (<- `TX2=17`)
+* **LED & Nút bấm:** `BOOT = GPIO 0`, `EYE_LED_1 = GPIO 10`, `EYE_LED_2 = GPIO 11`, `BUILTIN_LED = GPIO 48`
+
+---
+
+*(Phần hướng dẫn dưới đây là của nhánh `xiaozhi-esp32_vietnam` / board `robot-daydong-s3` cũ)*
+
+Dự án này tích hợp trợ lý ảo AI **Xiaozhi (Tiểu Trí)** vào mô hình **Robot Xiaozhi T1** dùng vi điều khiển **ESP32-S3 (N16R8)**, điều khiển 2 động cơ qua mạch cầu H **DRV8833**, hiển thị biểu cảm màu động qua **MÀN HÌNH MÀU TFT 1.8 INCH (128x160) CHIP ST7735**, thu âm bằng **INMP441**, phát âm bằng **MAX98357A**, và đã tối ưu toàn bộ chân ngoại vi (loại bỏ MicroSD để dành chân SPI cho màn hình màu).
 
 ---
 

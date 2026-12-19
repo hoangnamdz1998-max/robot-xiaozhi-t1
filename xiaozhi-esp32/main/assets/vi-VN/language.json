@@ -1,0 +1,59 @@
+{
+    "language": {
+        "type": "vi-VN"
+    },
+    "strings": {
+        "WARNING": "Cảnh báo",
+        "INFO": "Thông tin",
+        "ERROR": "Lỗi",
+        "VERSION": "Phiên bản ",
+        "LOADING_PROTOCOL": "Đang kết nối...",
+        "INITIALIZING": "Đang khởi tạo...",
+        "PIN_ERROR": "Vui lòng lắp thẻ SIM",
+        "REG_ERROR": "Không thể kết nối mạng, kiểm tra SIM",
+        "DETECTING_MODULE": "Đang dò module...",
+        "REGISTERING_NETWORK": "Đang chờ mạng...",
+        "CHECKING_NEW_VERSION": "Kiểm tra phiên bản mới...",
+        "CHECK_NEW_VERSION_FAILED": "Kiểm tra thất bại, thử lại sau %d giây: %s",
+        "SWITCH_TO_WIFI_NETWORK": "Chuyển sang Wi-Fi...",
+        "SWITCH_TO_4G_NETWORK": "Chuyển sang 4G...",
+
+        "STANDBY": "Sẵn sàng",
+        "CONNECT_TO": "Kết nối ",
+        "CONNECTING": "Đang kết nối...",
+        "CONNECTION_SUCCESSFUL": "Kết nối thành công",
+        "CONNECTED_TO": "Đã kết nối ",
+
+        "LISTENING": "Đang nghe...",
+        "SPEAKING": "Đang nói...",
+
+        "SERVER_NOT_FOUND": "Đang tìm máy chủ...",
+        "SERVER_NOT_CONNECTED": "Không thể kết nối máy chủ, thử lại sau",
+        "SERVER_TIMEOUT": "Hết thời gian chờ phản hồi",
+        "SERVER_ERROR": "Gửi thất bại, kiểm tra mạng",
+
+        "CONNECT_TO_HOTSPOT": "Wi-Fi: ",
+        "ACCESS_VIA_BROWSER": " Mở: ",
+        "WIFI_CONFIG_MODE": "Cấu hình Wi-Fi & Robot",
+        "ENTERING_WIFI_CONFIG_MODE": "Đang vào chế độ cấu hình...",
+        "SCANNING_WIFI": "Đang quét Wi-Fi...",
+
+        "NEW_VERSION": "Phiên bản mới ",
+        "OTA_UPGRADE": "Nâng cấp OTA",
+        "UPGRADING": "Đang nâng cấp hệ thống...",
+        "UPGRADE_FAILED": "Nâng cấp thất bại",
+        "ACTIVATION": "Kích hoạt",
+
+        "BATTERY_LOW": "Pin yếu",
+        "BATTERY_CHARGING": "Đang sạc",
+        "BATTERY_FULL": "Pin đầy",
+        "BATTERY_NEED_CHARGE": "Pin yếu, vui lòng sạc",
+
+        "VOLUME": "Âm lượng ",
+        "MUTED": "Đã tắt tiếng",
+        "MAX_VOLUME": "Âm lượng tối đa",
+
+        "RTC_MODE_OFF": "Tắt AEC",
+        "RTC_MODE_ON": "Bật AEC"
+    }
+}
