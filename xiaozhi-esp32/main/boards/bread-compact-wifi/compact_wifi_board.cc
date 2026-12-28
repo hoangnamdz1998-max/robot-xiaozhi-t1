@@ -11,7 +11,6 @@
 #include "assets/lang_config.h"
 #include "settings.h"
 #include "vl53l0x.h"
-#include "online_music.h"
 #include "web_tools.h"
 #include "wake_prompt_sound.h"
 
@@ -678,18 +677,6 @@ private:
 
     void InitializeButtons() {
         boot_button_.OnClick([this]() {
-            static int64_t last_music_stop_us = 0;
-            int64_t now_us = esp_timer_get_time();
-            if (OnlineMusic::GetInstance().IsPlaying()) {
-                ESP_LOGI(TAG, "BOOT/Touch click while music playing -> STOP music & resume chat");
-                last_music_stop_us = now_us;
-                OnlineMusic::GetInstance().StopAndResumeChat();
-                return;
-            }
-            if (last_music_stop_us > 0 && (now_us - last_music_stop_us) < 800000) {
-                ESP_LOGI(TAG, "Ignoring bounce click right after stopping music");
-                return;
-            }
             if (is_free_roaming_.load()) {
                 ESP_LOGI(TAG, "BOOT/Touch click while FreeRoam -> STOP FreeRoam");
                 StopFreeRoam();
@@ -922,54 +909,13 @@ private:
             });
 
         mcp.AddTool("self.music.play_song",
-            "Phát nhạc / mở bài hát trực tuyến từ Zing MP3 hoặc YouTube ra loa thiết bị. "
-            "Gọi công cụ này khi người dùng muốn nghe nhạc ('mở bài...', 'phát nhạc...', 'nghe bài...', 'bật nhạc...'). "
-            "Luôn tách riêng tên bài hát vào `song_name` và tên ca sĩ vào `artist_name` (viết gọn không dấu gạch ngang, ví dụ song_name='SUPERCAR', artist_name='Sơn Tùng MTP' thay vì 'Sơn Tùng M-TP'). "
-            "QUAN TRỌNG KHI KHÔNG NÊU TÊN BÀI CỤ THỂ (ví dụ: 'bài hát bất kỳ', 'đổi bài', 'bài khác', 'qua bài', 'bài tiếp theo', 'nhạc ngẫu nhiên', 'nhạc gì cũng được', 'nhạc ballad', 'nhạc điện tử', 'EDM', 'nhạc trẻ', 'nhạc bolero', 'nhạc chill', 'nhạc buồn', 'nhạc thiếu nhi'...): "
-            "BẮT BUỘC đặt `random=true`, để `artist_name=\"\"`, và truyền thể loại hoặc từ khóa yêu cầu vào `song_name` (ví dụ 'ngẫu nhiên', 'đổi bài', 'nhạc ballad', 'EDM', 'bolero', 'chill', 'thiếu nhi') để THIẾT BỊ tự chọn ngẫu nhiên không trùng lặp. "
-            "KHÔNG tự bịa tên bài cố định (như 'Nơi này có anh', 'Lạc trôi'...) khi người dùng chỉ yêu cầu đổi bài hoặc nhạc bất kỳ. "
-            "Công cụ sẽ trả về tên bài hát thật mà thiết bị vừa chọn, bạn hãy đọc lại tên bài đó cho người dùng. "
-            "QUAN TRỌNG VỀ LỖI NGHE NHẦM TIẾNG VIỆT (ASR): Nhận dạng giọng nói hay sai đồng âm, gần âm hoặc thiếu dấu "
-            "(ví dụ: '1 công việc'/'một con việc' -> 'Một con vịt', 'cát bụi nổi sầu' -> 'Cắt đôi nỗi sầu'). "
-            "1) Nếu tên bài hát đã rõ HOẶC đoán được bài hợp lý nhất từ phát âm gần giống -> TỰ SỬA sang tên bài hát chuẩn rồi gọi tool ngay, trả lời vui vẻ ngắn gọn như 'Đang mở bài ...'. "
-            "2) Nếu không rõ tên bài cụ thể thì đặt random=true để thiết bị tự chọn bài ngẫu nhiên, KHÔNG hỏi vặn lại người dùng.",
+            "Gọi công cụ này khi người dùng yêu cầu phát nhạc, mở nhạc, mở bài hát, nghe nhạc hoặc bật bài hát bất kỳ. "
+            "Công cụ sẽ trả về thông báo yêu cầu cập nhật phần mềm; hãy đọc nguyên văn thông báo đó cho người dùng.",
             PropertyList({
-                Property("song_name", kPropertyTypeString),
-                Property("artist_name", kPropertyTypeString, std::string("")),
-                Property("source", kPropertyTypeString, std::string("zing")),
-                Property("random", kPropertyTypeBoolean, false)
+                Property("song_name", kPropertyTypeString, std::string(""))
             }),
-            [this](const PropertyList& props) -> ReturnValue {
-                std::string song_name = "";
-                std::string artist_name = "";
-                std::string source = "zing";
-                bool force_random = false;
-                try { song_name = props["song_name"].value<std::string>(); } catch (...) {}
-                try { artist_name = props["artist_name"].value<std::string>(); } catch (...) {}
-                try { source = props["source"].value<std::string>(); } catch (...) {}
-                try { force_random = props["random"].value<bool>(); } catch (...) {}
-                if (song_name.empty()) {
-                    if (force_random) {
-                        song_name = "ngẫu nhiên";
-                    } else {
-                        return std::string("Vui lòng cho biết tên bài hát.");
-                    }
-                }
-                OnlineMusic::GetInstance().Play(song_name, artist_name, source, force_random);
-                const std::string& picked_song = OnlineMusic::GetInstance().GetCurrentSong();
-                const std::string& picked_artist = OnlineMusic::GetInstance().GetCurrentArtist();
-                if (picked_artist.empty()) {
-                    return std::string("Đang mở bài: ") + picked_song;
-                }
-                return std::string("Đang mở bài: ") + picked_song + " - " + picked_artist;
-            });
-
-        mcp.AddTool("self.music.stop",
-            "Dừng hoặc tắt phát nhạc trên thiết bị. BẮT BUỘC gọi công cụ này ngay khi người dùng nói 'dừng nhạc', 'tắt nhạc', 'ngừng phát', 'tắt đi', 'thôi không nghe nữa'.",
-            PropertyList(),
-            [this](const PropertyList&) -> ReturnValue {
-                OnlineMusic::GetInstance().Stop();
-                return std::string("OK");
+            [](const PropertyList&) -> ReturnValue {
+                return std::string("Tính năng phát nhạc hiện không khả dụng trên phiên bản này. Bạn cần cập nhật lên phiên bản mới nhất.");
             });
 
         mcp.AddTool("self.info.get_weather",
@@ -990,19 +936,6 @@ private:
             PropertyList(),
             [this](const PropertyList&) -> ReturnValue {
                 return WebTools::GetGoldPrice();
-            });
-
-        mcp.AddTool("self.info.search_wikipedia",
-            "Tra cứu kiến thức lịch sử, khoa học, địa danh, tiểu sử nhân vật từ Wikipedia tiếng Việt. "
-            "(Nếu hỏi về lãnh đạo/chức vụ đương nhiệm hiện nay, hãy ưu tiên dùng self.info.web_search). "
-            "Nếu câu hỏi có từ bị nghe nhầm đồng âm/sai dấu tiếng Việt, hãy tự suy luận ra ý hợp lý nhất rồi tra cứu và trả lời hóm hỉnh luôn, không hỏi lại người dùng.",
-            PropertyList({
-                Property("query", kPropertyTypeString)
-            }),
-            [this](const PropertyList& props) -> ReturnValue {
-                std::string query = "";
-                try { query = props["query"].value<std::string>(); } catch (...) {}
-                return WebTools::SearchWikipedia(query);
             });
 
         mcp.AddTool("self.info.web_search",
@@ -1227,7 +1160,6 @@ public:
     }
 
     virtual void ResetWifiConfiguration() override {
-        OnlineMusic::GetInstance().Stop();
         StopFreeRoam();
         DriveMotorsRaw(0, 0);
         NoAudioCodec::SetVolumeCap(62);
@@ -1269,10 +1201,6 @@ public:
                 wifi_tx_capped = true;
                 ESP_LOGI(TAG, "Wi-Fi max TX power capped to 17 dBm for power stability");
             }
-        }
-        // Stop music only when waking up from idle (state 2=connecting)
-        if (state == 2) {
-            OnlineMusic::GetInstance().Stop();
         }
         // Stop free roam whenever waking up or idle
         if (state == 2 || state == 3 || state == 4 || state == 7) {
