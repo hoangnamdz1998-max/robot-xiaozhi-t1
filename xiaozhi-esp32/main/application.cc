@@ -70,9 +70,32 @@ Application::Application() {
         .skip_unhandled_events = true
     };
     esp_timer_create(&clock_timer_args, &clock_timer_handle_);
+
+    esp_timer_create_args_t vad_silence_timer_args = {
+        .callback = [](void *arg) {
+            Application *app = (Application *)arg;
+            app->Schedule([app]() {
+                if (app->device_state_ == kDeviceStateListening && app->handsfree_manual_stop_ && app->has_spoken_in_turn_) {
+                    ESP_LOGI(TAG, "Local VAD silence >= 1.0s -> SendStopListening()");
+                    app->has_spoken_in_turn_ = false;
+                    app->audio_processor_->Stop();
+                    app->protocol_->SendStopListening();
+                }
+            });
+        },
+        .arg = this,
+        .dispatch_method = ESP_TIMER_TASK,
+        .name = "vad_silence_timer",
+        .skip_unhandled_events = true
+    };
+    esp_timer_create(&vad_silence_timer_args, &vad_silence_timer_handle_);
 }
 
 Application::~Application() {
+    if (vad_silence_timer_handle_ != nullptr) {
+        esp_timer_stop(vad_silence_timer_handle_);
+        esp_timer_delete(vad_silence_timer_handle_);
+    }
     if (clock_timer_handle_ != nullptr) {
         esp_timer_stop(clock_timer_handle_);
         esp_timer_delete(clock_timer_handle_);
@@ -290,12 +313,20 @@ void Application::ToggleChatState() {
     if (device_state_ == kDeviceStateIdle) {
         Schedule([this]() {
             SetDeviceState(kDeviceStateConnecting);
+            Board::GetInstance().PlayWakePrompt();
             if (!protocol_->OpenAudioChannel()) {
                 SetDeviceState(kDeviceStateIdle);
                 return;
             }
 
-            SetListeningMode(aec_mode_ == kAecOff ? kListeningModeAutoStop : kListeningModeRealtime);
+            if (aec_mode_ == kAecOff) {
+                handsfree_manual_stop_ = true;
+                listening_mode_ = kListeningModeManualStop;
+            } else {
+                handsfree_manual_stop_ = false;
+                listening_mode_ = kListeningModeRealtime;
+            }
+            protocol_->SendWakeWordDetected("Hi Lily");
         });
     } else if (device_state_ == kDeviceStateSpeaking) {
         Schedule([this]() {
@@ -334,11 +365,13 @@ void Application::StartListening() {
                 }
             }
 
+            handsfree_manual_stop_ = false;
             SetListeningMode(kListeningModeManualStop);
         });
     } else if (device_state_ == kDeviceStateSpeaking) {
         Schedule([this]() {
             AbortSpeaking(kAbortReasonNone);
+            handsfree_manual_stop_ = false;
             SetListeningMode(kListeningModeManualStop);
         });
     }
@@ -487,7 +520,7 @@ void Application::Start() {
             if (strcmp(state->valuestring, "start") == 0) {
                 Schedule([this]() {
                     aborted_ = false;
-                    if (device_state_ == kDeviceStateIdle || device_state_ == kDeviceStateListening) {
+                    if (device_state_ == kDeviceStateIdle || device_state_ == kDeviceStateListening || device_state_ == kDeviceStateConnecting) {
                         SetDeviceState(kDeviceStateSpeaking);
                     }
                 });
@@ -495,7 +528,7 @@ void Application::Start() {
                 Schedule([this]() {
                     background_task_->WaitForCompletion();
                     if (device_state_ == kDeviceStateSpeaking) {
-                        if (listening_mode_ == kListeningModeManualStop) {
+                        if (listening_mode_ == kListeningModeManualStop && !handsfree_manual_stop_) {
                             SetDeviceState(kDeviceStateIdle);
                         } else {
                             SetDeviceState(kDeviceStateListening);
@@ -609,8 +642,16 @@ void Application::Start() {
             Schedule([this, speaking]() {
                 if (speaking) {
                     voice_detected_ = true;
+                    has_spoken_in_turn_ = true;
+                    if (vad_silence_timer_handle_) {
+                        esp_timer_stop(vad_silence_timer_handle_);
+                    }
                 } else {
                     voice_detected_ = false;
+                    if (handsfree_manual_stop_ && has_spoken_in_turn_ && vad_silence_timer_handle_) {
+                        esp_timer_stop(vad_silence_timer_handle_);
+                        esp_timer_start_once(vad_silence_timer_handle_, 1000000);
+                    }
                 }
                 auto led = Board::GetInstance().GetLed();
                 led->OnStateChanged();
@@ -646,7 +687,13 @@ void Application::Start() {
 
                 vTaskDelay(pdMS_TO_TICKS(60));
 
-                SetListeningMode(aec_mode_ == kAecOff ? kListeningModeAutoStop : kListeningModeRealtime);
+                if (aec_mode_ == kAecOff) {
+                    handsfree_manual_stop_ = true;
+                    SetListeningMode(kListeningModeManualStop);
+                } else {
+                    handsfree_manual_stop_ = false;
+                    SetListeningMode(kListeningModeRealtime);
+                }
             } else if (device_state_ == kDeviceStateSpeaking) {
                 AbortSpeaking(kAbortReasonWakeWordDetected);
             } else if (device_state_ == kDeviceStateActivating) {
@@ -892,6 +939,10 @@ void Application::SetDeviceState(DeviceState state) {
     }
     
     clock_ticks_ = 0;
+    has_spoken_in_turn_ = false;
+    if (vad_silence_timer_handle_) {
+        esp_timer_stop(vad_silence_timer_handle_);
+    }
     auto previous_state = device_state_;
     device_state_ = state;
     ESP_LOGI(TAG, "STATE: %s", STATE_STRINGS[device_state_]);
